@@ -31,6 +31,7 @@ import { recommendStrategy } from "../chain/strategyAdvisor.js";
 import { isStableAddr } from "../chain/tokens.js";
 import { logAdvisorShadow, type AdvisorShadowRow } from "./advisorShadowLog.js";
 import { rivalVerdict, convictionScore, type RivalPool } from "./copyRivalGate.js";
+import { darwinWeights, matureLane, rankBatch, type TargetStat } from "./copyBatchRank.js";
 import { fetchTokenPairs } from "../price/dexscreener.js";
 import { dailyBreak, memeOfPair, reentryBlock, reentryCooldownHours, reentryLossThresholdUsd, dailyLossStopUsd, dailyLossStopUsdResolved,
 } from "../chain/copyRiskGate.js";
@@ -303,6 +304,23 @@ async function shadowRivalAndConviction(a: CopyAnalysis): Promise<string> {
         const tag = rv.threatening ? "⚔️ PVP rival mengancam" : "⚔️ PVP rival (kita unggul)";
         tags.push(`${tag}: rival liq $${Math.round(rv.strongest?.liquidityUsd ?? 0).toLocaleString("en-US")}${ratioTxt}`);
         logCopyFarmAnalysis("skipped", a, { note: `shadow-rival: ${tag}${ratioTxt}` });
+      }
+      // Mature lane (port Azimuth mature.go, shadow 29/12): umur pool KITA sendiri
+      // (pool isRival=false terbesar) — pool ≥24h yang masih printing fee = kelas
+      // risiko lain dibanding launch segar; fee kering = pool mati walau muda.
+      const own = pools.filter((p) => !p.isRival);
+      const ownBest = own.length ? own.reduce((x, y) => (y.liquidityUsd > x.liquidityUsd ? y : x)) : null;
+      if (ownBest) {
+        const mv = matureLane(ownBest.ageHours, gm?.feeTvl24hPct ?? null);
+        if (mv.lane === "mature") {
+          const tag = `🕰️ mature: ${mv.why}`;
+          tags.push(tag);
+          logCopyFarmAnalysis("skipped", a, { note: `shadow-mature: ${mv.why}` });
+        } else if (mv.lane === "fresh" && mv.stillPrinting === false) {
+          const tag = `🕯️ fresh fee kering: ${mv.why}`;
+          tags.push(tag);
+          logCopyFarmAnalysis("skipped", a, { note: `shadow-mature: ${mv.why}` });
+        }
       }
     }
     const cv = convictionScore({
@@ -656,8 +674,61 @@ async function editLimits(ctx: Context): Promise<void> {
   }
 }
 
+/**
+ * Darwinian weight source (port Azimuth learning loop, shadow 29/12): agregasi
+ * jurnal copy-farm kind=closed per target → {n, pnlUsd, wins}. Shadow-only:
+ * weight dipakai untuk ranking notif, belum mengubah urutan eksekusi.
+ */
+function targetStatsFromJournal(): TargetStat[] {
+  try {
+    const events = readCopyFarmLog(600);
+    const byTarget = new Map<string, { n: number; pnlUsd: number; wins: number }>();
+    for (const ev of events) {
+      if (ev.kind !== "closed" || !ev.target || typeof ev.pnlUsd !== "number" || !Number.isFinite(ev.pnlUsd)) continue;
+      const key = String(ev.target).toLowerCase();
+      const cur = byTarget.get(key) ?? { n: 0, pnlUsd: 0, wins: 0 };
+      cur.n += 1;
+      cur.pnlUsd += ev.pnlUsd;
+      if (ev.pnlUsd > 0) cur.wins += 1;
+      byTarget.set(key, cur);
+    }
+    return [...byTarget.entries()].map(([target, s]) => ({ target, ...s }));
+  } catch {
+    return [];
+  }
+}
+
 async function handleNewOpens(opened: CopyAnalysis[]): Promise<void> {
   const cf = getCopyFarm();
+  // Batch ranking shadow (port Azimuth ranked.go + darwin loop, 29/12): weight
+  // per target dari jurnal closed (smoothing prior, clamp 0.5–1.5), rank
+  // kandidat window poll ini — SHADOW ONLY, hanya console log.
+  const darwin = darwinWeights(targetStatsFromJournal());
+  const wOf = (target: string | undefined) =>
+    darwin.find((w) => w.target === String(target ?? cf.target ?? "").toLowerCase())?.weight ?? 1;
+  const openedRanked = rankBatch(
+    opened.map((a) => ({
+      key: a.key,
+      conviction: convictionScore({
+        candidatesInCycle: opened.length,
+        securityOk: a.security?.ok !== false,
+        feeTvl24hPct: a.gmgn?.feeTvl24hPct ?? null,
+        liquidityUsd: a.gmgn?.liquidityUsd ?? null,
+      }).score,
+      darwinWeight: wOf(a.target),
+    })),
+  );
+  for (const a of opened) {
+    const idx = openedRanked.findIndex((r) => r.key === a.key);
+    if (idx >= 0) {
+      const rk = openedRanked[idx]!;
+      console.log(
+        `[copyfarm] shadow-rank ${a.key}: rank#${idx + 1}/${openedRanked.length}` +
+          ` conv ${rk.conviction} × w ${rk.darwinWeight.toFixed(2)} = ${rk.score.toFixed(1)}` +
+          `${darwin.length ? "" : " (tanpa data darwin)"}`,
+      );
+    }
+  }
   // Same-pool guard: skip if we already have an OPEN copy in the same pool
   // (multi-target can surface two targets entering the same pool — one copy per pool).
   const poolOf = (l: CopyFarmLink) => l.pool ?? "";
