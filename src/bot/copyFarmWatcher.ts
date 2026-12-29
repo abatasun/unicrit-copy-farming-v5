@@ -30,6 +30,8 @@ import { gateLabel, noCopyReason, shouldSkipCopy } from "../chain/usdgGate.js";
 import { recommendStrategy } from "../chain/strategyAdvisor.js";
 import { isStableAddr } from "../chain/tokens.js";
 import { logAdvisorShadow, type AdvisorShadowRow } from "./advisorShadowLog.js";
+import { rivalVerdict, convictionScore, type RivalPool } from "./copyRivalGate.js";
+import { fetchTokenPairs } from "../price/dexscreener.js";
 import { dailyBreak, memeOfPair, reentryBlock, reentryCooldownHours, reentryLossThresholdUsd, dailyLossStopUsd, dailyLossStopUsdResolved,
 } from "../chain/copyRiskGate.js";
 import {
@@ -263,6 +265,60 @@ function logCopyShadowRow(a: CopyAnalysis, lane: "copy_pass" | "copy_skip"): voi
   } catch {
     /* shadow log tidak boleh mengganggu jalur copy */
   }
+}
+
+/**
+ * PVP rival gate + conviction floor (port ide Azimuth, audit 29/12) — SHADOW ONLY:
+ * tidak pernah memblokir copy. Verdict dicatat ke jurnal copy-farm (note) dan
+ * console; kalau rival mengancam / skor di bawah floor → prefix ⚔️/🧮 di notif
+ * supaya operator bisa menilai secara manual selama masa kalibrasi.
+ */
+async function shadowRivalAndConviction(a: CopyAnalysis): Promise<string> {
+  const tags: string[] = [];
+  try {
+    const gm = a.gmgn;
+    const symbol = gm?.symbol ?? "";
+    const candCa = gm?.address ? String(gm.address).toLowerCase() : null;
+    const candLiq = gm?.liquidityUsd ?? null;
+    if (symbol.length >= 2 && candCa && candLiq != null) {
+      const pairs = await fetchTokenPairs(candCa);
+      const chainStr = `chain-${COPY_CHAIN}`;
+      const pools: RivalPool[] = pairs
+        .filter((p) => (p.chainId ?? "") === chainStr)
+        .map((p) => {
+          const baseId = String(p.baseToken?.address ?? "").toLowerCase();
+          const createdAt = p.pairCreatedAt ?? null;
+          return {
+            key: `${p.dexId ?? "?"}:${p.pairAddress ?? ""}`,
+            baseToken: baseId,
+            isRival: baseId !== candCa,
+            liquidityUsd: p.liquidity?.usd ?? 0,
+            volume24hUsd: p.volume?.h24 ?? 0,
+            ageHours: createdAt ? (Date.now() - createdAt) / 3_600_000 : null,
+          };
+        });
+      const rv = rivalVerdict(symbol, candCa, candLiq, pools);
+      if (rv.rivalExists) {
+        const ratioTxt = rv.rivalVsCandidate != null ? ` ${(rv.rivalVsCandidate * 100).toFixed(0)}% liq kita` : "";
+        const tag = rv.threatening ? "⚔️ PVP rival mengancam" : "⚔️ PVP rival (kita unggul)";
+        tags.push(`${tag}: rival liq $${Math.round(rv.strongest?.liquidityUsd ?? 0).toLocaleString("en-US")}${ratioTxt}`);
+        logCopyFarmAnalysis("skipped", a, { note: `shadow-rival: ${tag}${ratioTxt}` });
+      }
+    }
+    const cv = convictionScore({
+      candidatesInCycle: 1,
+      securityOk: a.security?.ok !== false,
+      feeTvl24hPct: gm?.feeTvl24hPct ?? null,
+      liquidityUsd: candLiq,
+    });
+    if (cv.belowFloor) {
+      tags.push(`🧮 conviction ${cv.score}/100 di bawah floor (${cv.why})`);
+      logCopyFarmAnalysis("skipped", a, { note: `shadow-conviction: ${cv.score}/100 (${cv.why})` });
+    }
+  } catch {
+    /* shadow eval tidak boleh mengganggu jalur copy */
+  }
+  return tags.join(" · ");
 }
 
 async function notify(text: string, keyboard?: InlineKeyboard): Promise<void> {
@@ -726,15 +782,19 @@ async function handleNewOpens(opened: CopyAnalysis[]): Promise<void> {
           continue;
         }
       }
+      // PVP rival + conviction floor — SHADOW ONLY (port Azimuth, audit 29/12):
+      // verdict dicatat ke jurnal; tag ⚔️/🧮 ditampilkan di notif tanpa memblokir.
+      const shadowTags = await shadowRivalAndConviction(a);
+      const bodyShadow = shadowTags ? `${body}\n\n<b>Shadow</b>  ${shadowTags}` : body;
       if (!cf.autoMint) {
         const id = a.key.replace(/[^a-z0-9]/gi, "").slice(-12);
         pending.set(id, { analysis: a, at: Date.now() });
         logCopyFarmAnalysis("pending", a, { note: "waiting for confirm" });
         const kb = new InlineKeyboard().text("Copy this LP", `cf:go:${id}`).text("Skip", `cf:no:${id}`);
-        await notify(`${body}\n\n<i>Tap Copy to mint the same portfolio %.</i>`, kb);
+        await notify(`${bodyShadow}\n\n<i>Tap Copy to mint the same portfolio %.</i>`, kb);
         continue;
       }
-      await notify(`${body}\n\n<i>Minting…</i>`);
+      await notify(`${bodyShadow}\n\n<i>Minting…</i>`);
       const { result, analysis, split, ourTokenIds } = await executeCopy(a);
       await notify(
         withManualExit(
