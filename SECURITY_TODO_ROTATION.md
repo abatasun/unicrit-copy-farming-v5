@@ -5,6 +5,11 @@ Repo sudah dibersihkan (filter-repo / HEAD-push), TAPI history lama trenches-sol
 sebelum rewrite sempat memuat .env (BIRDEYE/FOMOSCAN/KRYSTAL/HELIUS key) — SHA lama
 reachable by-SHA sampai GC GitHub. Maka:
 
+## Keputusan operator (2026-12-29): ROTASI DITUNDA
+Catatan risiko: key yang bocor = API key layanan (BUKAN private key wallet — wallet keys tidak pernah masuk git).
+Worst case: kuota API dibakar orang → bot kehilangan feed data (Birdeye/FomoScan/Krystal/Helius), bukan dana hilang.
+Bisa dirotasi kapan saja nanti via dashboard masing-masing.
+
 ## Wajib rotasi (urutan prioritas):
 1. BIRDEYE_API_KEY (59a475bb…) → regenerate di birdeye.so/dashboard, update .env trenches-solana
 2. FOMOSCAN_API_KEY (fsk_live_LyPq…) → LIVE KEY paid; regenerate di fomo scanner dashboard
