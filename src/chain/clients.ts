@@ -87,9 +87,11 @@ const accountCache = new Map<string, Account>();
  * Per-hop RPC timeout. A throttled Alchemy (monthly quota exhausted) can take >8 s
  * on one aggregate3 covering ownerOf+pool+state+fees for ~21 positions, and an abort
  * there costs the whole batch → falls back to ~20 sequential per-position calls.
- * Env override: CF_RPC_TIMEOUT_MS (default 25 s).
+ * Env override: CF_RPC_TIMEOUT_MS (default 8 s — sebelumnya 25 s: satu hop hang
+ * membuat perintah Telegram menggantung sampai 45 s+; probe 29/12 semua hop
+ * hidup dengan latensi 250-1000 ms, jadi timeout panjang hanya menunda failover).
  */
-const RPC_TIMEOUT_MS = Math.max(2_000, Number(process.env.CF_RPC_TIMEOUT_MS ?? 25_000) || 25_000);
+ const RPC_TIMEOUT_MS = Math.max(2_000, Number(process.env.CF_RPC_TIMEOUT_MS ?? 8_000) || 8_000);
 
 function rpcTransport(chainId: SupportedChainId): Transport {
   const urls = rpcUrlsForChain(chainId);
@@ -138,8 +140,10 @@ const readClients = new Map<SupportedChainId, AppPublicClient>();
 
 /**
  * Client untuk read panas (eth_call biasa: posisi, fee, slot0, ownerOf).
- * Urutan hop DIBALIK → drpc dulu (~30-40ms), Alchemy tetap jadi fallback.
- * getPublicClient (Alchemy di depan) tetap dipakai untuk discovery —
+ * Fallback viem DENGAN rank: true + ping tiap 60s → hop tercepat/hidup yang
+ * dipakai otomatis, bukan urutan statis (29/12: urutan lama membiarkan perintah
+ * menggantung 25s+ di hop lambat/hang padahal hop 250-500ms tersedia).
+ * getPublicClient (urutan env, rank false) tetap dipakai untuk discovery —
  * `alchemy_getAssetTransfers` hanya tersedia di Alchemy.
  */
 export function getReadClient(chainId: SupportedChainId): AppPublicClient {
@@ -152,7 +156,7 @@ export function getReadClient(chainId: SupportedChainId): AppPublicClient {
         retryCount: 0,
       }),
     );
-    const transport = hops.length === 1 ? hops[0]! : fallback(hops, { retryCount: 1, rank: false });
+    const transport = hops.length === 1 ? hops[0]! : fallback(hops, { retryCount: 1, rank: { interval: 60_000, ping: (t) => t.transport.request({ method: "eth_blockNumber" }) as never, timeout: 3_000 } });
     c = createPublicClient({ chain: chainMap[chainId], transport });
     readClients.set(chainId, c);
   }
