@@ -69,6 +69,7 @@ import {
   rehydrateReportedSlLevels,
   type RunningStats,
 } from './tpslVolShadow.js';
+import { nextDeepState, deepBagAlertText, type DeepBagState } from './deepBag.js';
 import { antiLvrDaily } from './lpAntiLvrGate.js';
 import { isStableAddr } from '../chain/tokens.js';
 
@@ -148,6 +149,12 @@ const volShadowDone = new Set<string>();
  * Rehydrate sekali saat modul load — MAE/MFE tidak hilang antar-restart.
  */
 const openPosStats: Map<string, RunningStats> = rehydrateOpenPosStats();
+/**
+ * Deep-bag detector (29/12, shadow): episode ≤ CF_DEEP_BAG_PCT per unit.
+ * State di-memori (episode = hidup proses; restart = episode baru, worst di-reset —
+ * konsisten dengan openPosStats yang rehydrate-nya MAE-only).
+ */
+const deepBagStates: Map<string, DeepBagState> = new Map();
 /** Lane-2: token info per unit (diambil sekali, dipakai tiap tick) */
 const openPosToken: Map<string, { ca: string; symbol: string | null }> = new Map();
 /** Lane-2: vol pasca-entry direfresh tiap ~30 menit per unit (bukan tiap 30s) */
@@ -710,6 +717,7 @@ async function tick(bot: Bot): Promise<void> {
           openPosStats.delete(key);
           openPosToken.delete(key);
           openPosVolAt.delete(key);
+          deepBagStates.delete(key);
           continue;
         }
 
@@ -726,6 +734,35 @@ async function tick(bot: Bot): Promise<void> {
           if (!Number.isFinite(st.mae)) st.mae = m.pnlPct ?? 0;
           if (!Number.isFinite(st.mfe)) st.mfe = m.pnlPct ?? 0;
           openPosStats.set(key, st);
+
+          // ── Deep-bag detector (29/12, shadow — tanpa close otomatis): ──
+          // episode ≤ CF_DEEP_BAG_PCT → alert 1× + worse/recover event. Data ini
+          // jadi basis keputusan cut-vs-hold (studi: 62/866 episode, 78% loss bot).
+          try {
+            const dbPrev = deepBagStates.get(key) ?? null;
+            const db = nextDeepState(dbPrev, m.pnlPct, { now: Date.now() });
+            deepBagStates.set(key, db.state);
+            if (db.events.includes("cross")) {
+              const tokDb = openPosToken.get(key);
+              await notifyAll(
+                bot,
+                deepBagAlertText({
+                  symbol: tokDb?.symbol ?? null,
+                  tokenId: String(u.tokenIds[0]),
+                  pnlPct: m.pnlPct ?? 0,
+                  worst: db.state.worst,
+                  mae: st.mae,
+                  feeUsd: m.unclaimedFeesUsd != null ? m.unclaimedFeesUsd : null,
+                  depositsUsd: m.depositsUsd,
+                }),
+              );
+              console.log(`[tpsl] deep-bag cross ${key} pnl=${(m.pnlPct ?? 0).toFixed(1)}% worst=${db.state.worst.toFixed(1)}%`);
+            } else if (db.events.includes("worse")) {
+              console.log(`[tpsl] deep-bag worse ${key} pnl=${(m.pnlPct ?? 0).toFixed(1)}% worst=${db.state.worst.toFixed(1)}% (tanpa alert, jurnal saja)`);
+            } else if (db.events.includes("recover")) {
+              console.log(`[tpsl] deep-bag recover ${key} pnl=${(m.pnlPct ?? 0).toFixed(1)}% worst=${db.state.worst.toFixed(1)}%`);
+            }
+          } catch { /* deep-bag fail-open: watcher utama tak terganggu */ }
 
           const openedAt = getPositionOpenedAt(chainId, u.tokenIds[0]);
 
