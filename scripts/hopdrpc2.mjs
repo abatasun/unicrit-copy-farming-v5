@@ -23,9 +23,9 @@ for (const m of ['eth_blockNumber', 'eth_chainId', 'eth_getBlockByNumber', 'eth_
   const params = {
     eth_blockNumber: [], eth_chainId: [],
     eth_getBlockByNumber: ['latest', false],
-    eth_getBalance: ['0xCCE921455F07b3C655d75B2db4A5a681ECbAb1B2', 'latest'],
+    eth_getBalance: ['0x000000000000000000000000000000000000dEaD', 'latest'],
     eth_call: [{ to: POSM, data: '0x70a08231000000000000000000000000CCE921455F07b3C655d75B2db4A5a681ECbAb1B2' }, 'latest'],
-    eth_getTransactionCount: ['0xCCE921455F07b3C655d75B2db4A5a681ECbAb1B2', 'latest'],
+    eth_getTransactionCount: ['0x000000000000000000000000000000000000dEaD', 'latest'],
     eth_getLogs: [{ fromBlock: '0x4ab0000', toBlock: '0x4ab0001', address: POSM }],
     eth_feeHistory: ['0x4', 'latest', []],
   }[m];

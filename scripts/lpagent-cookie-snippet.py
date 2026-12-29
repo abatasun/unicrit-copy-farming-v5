@@ -6,7 +6,7 @@ import json
 import os
 import time
 
-addr = os.environ.get("LPA_ADDRESS", "0xcce921455f07b3c655d75b2db4a5a681ecbab1b2")
+addr = os.environ.get("LPA_ADDRESS", "0x000000000000000000000000000000000000dEaD")
 out = os.environ["LPAUTH"]
 
 goto_url("https://app.lpagent.io/portfolio?address=%s&chain=ROBINHOOD" % addr)

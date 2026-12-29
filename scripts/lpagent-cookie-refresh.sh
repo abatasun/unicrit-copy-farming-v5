@@ -14,7 +14,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AUTH="$ROOT/data/lpagent-auth.json"
 SNIP="$ROOT/scripts/lpagent-cookie-snippet.py"
-ADDR="${LPA_ADDRESS:-0xcce921455f07b3c655d75b2db4a5a681ecbab1b2}"
+ADDR="${LPA_ADDRESS:-0x000000000000000000000000000000000000dEaD}"
 VERBOSE=""
 [ "${1:-}" = "--verbose" ] && VERBOSE=1
 

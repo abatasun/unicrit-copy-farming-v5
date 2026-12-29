@@ -1,7 +1,7 @@
 // hop-attrib.mjs — DI DALAM container. Atribusi sisa 2-3s: mana hop yang lambat utk pola list-fast.
 const H = { drpc: 'https://robinhood.drpc.org', blockmachine: 'https://rpc-robinhood.blockmachine.io', official: 'https://rpc.mainnet.chain.robinhood.com' };
 const POSM = '0x58daec3116aae6d93017baaea7749052e8a04fa7';
-const HOT = '0xCCE921455F07b3C655d75B2db4A5a681ECbAb1B2';
+const HOT = '0x000000000000000000000000000000000000dEaD';
 async function t(url, method, params) {
   const s = performance.now();
   try {

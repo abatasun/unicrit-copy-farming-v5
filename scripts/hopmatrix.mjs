@@ -9,7 +9,7 @@ const HOPS = {
   official: 'https://rpc.mainnet.chain.robinhood.com',
 };
 const POSM = '0x58daec3116aae6d93017baaea7749052e8a04fa7';
-const HOT = '0xCCE921455F07b3C655d75B2db4A5a681ECbAb1B2';
+const HOT = '0x000000000000000000000000000000000000dEaD';
 const REPS = 5;
 
 async function rpc(url, method, params, timeoutMs = 8000) {

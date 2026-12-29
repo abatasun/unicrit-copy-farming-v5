@@ -3,7 +3,7 @@
 const KEY = process.env.ALCHEMY_TEST_URL || process.env.ALCHEMY_TEST_URL || 'https://robinhood-mainnet.g.alchemy.com/v2/ALCHEMY_KEY_REQUIRED';
 const URL_ = KEY;
 const POSM = '0x58daec3116aae6d93017baaea7749052e8a04fa7';
-const HOT = '0xCCE921455F07b3C655d75B2db4A5a681ECbAb1B2';
+const HOT = '0x000000000000000000000000000000000000dEaD';
 const label = URL_.replace(/\/v2\/.*$/, '/v2/***');
 async function t(method, params, timeout = 20000) {
   const s = performance.now();

@@ -3,7 +3,7 @@
 import { createPublicClient, http, erc20Abi, getAddress, decodeFunctionResult, encodeFunctionData } from 'viem';
 import { readFileSync } from 'node:fs';
 
-const WALLET = '0xCCE921455F07b3C655d75B2db4A5a681ECbAb1B2';
+const WALLET = '0x000000000000000000000000000000000000dEaD';
 const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
 const AGG_ABI = [{
   name: 'aggregate3', type: 'function', stateMutability: 'payable',

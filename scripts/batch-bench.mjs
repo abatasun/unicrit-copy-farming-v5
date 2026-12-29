@@ -2,7 +2,7 @@
 const K = process.env.AKEY || 'https://robinhood-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_KEY ?? 'ALCHEMY_KEY_REQUIRED'}';
 const H = { alchemy: K, drpc: 'https://robinhood.drpc.org' };
 const POSM = '0x58daec3116aae6d93017baaea7749052e8a04fa7';
-const HOT = '0xCCE921455F07b3C655d75B2db4A5a681ECbAb1B2';
+const HOT = '0x000000000000000000000000000000000000dEaD';
 const IDS = [1811874, 3520598, 3538773, 3540760, 3540771, 3540772, 3540773, 3540774, 3540775, 3540776, 3540777, 3540778];
 const pad = (v) => BigInt(v).toString(16).padStart(64, '0');
 async function one(url, method, params, timeout = 12000) {

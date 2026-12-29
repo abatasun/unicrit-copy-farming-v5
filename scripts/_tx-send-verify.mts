@@ -12,7 +12,7 @@ import { v4PositionManagerAbi } from '../src/chain/abis.js';
 
 const CHAIN_ID = 4663 as const;
 const POSM = '0x58daec3116aae6d93017baaea7749052e8a04fa7' as const;
-const HOT = '0xCCE921455F07b3C655d75B2db4A5a681ECbAb1B2' as const;
+const HOT = '0x000000000000000000000000000000000000dEaD' as const;
 const INCIDENT = '0xa7f27be32666316dd8f3e95e518dccb0cf4374e93ccb80145f7c120fe17075bd' as const;
 
 let pass = 0;

@@ -7,7 +7,7 @@ const RPCS = [
   'https://robinhood-rpc.publicnode.com',
 ];
 const POSM = '0x58daec3116aae6d93017baaea7749052e8a04fa7';
-const ownerRaw = '0xCCE921455F07b3C655d75B2db4A5a681ECbAb1B2';
+const ownerRaw = '0x000000000000000000000000000000000000dEaD';
 const owner = ownerRaw.toLowerCase();
 
 const evIn = parseAbiItem('event Transfer(address indexed from, address indexed to, uint256 indexed tokenId)');

@@ -26,5 +26,5 @@ console.log('eth_blockNumber       ', await t('eth_blockNumber', []));
 console.log('eth_call balanceOf    ', await t('eth_call', [{ to: '0x58daec3116aae6d93017baaea7749052e8a04fa7', data: '0x70a08231000000000000000000000000CCE921455F07b3C655d75B2db4A5a681ECbAb1B2' }, 'latest']));
 console.log('eth_getLogs 250blk    ', await t('eth_getLogs', [{ fromBlock: '0x4ab3200', toBlock: '0x4ab32fa', address: '0x58daec3116aae6d93017baaea7749052e8a04fa7' }]));
 console.log('eth_getLogs 2k blk    ', await t('eth_getLogs', [{ fromBlock: '0x4ab2600', toBlock: '0x4ab32fa', address: '0x58daec3116aae6d93017baaea7749052e8a04fa7' }]));
-console.log('alchemy_getAssetTransfers', await t('alchemy_getAssetTransfers', [{ fromBlock: '0x0', toBlock: 'latest', contractAddresses: ['0x58daec3116aae6d93017baaea7749052e8a04fa7'], category: ['erc721'], withMetadata: false, excludeZeroValue: false, maxCount: '0x3e8', toAddress: '0xCCE921455F07b3C655d75B2db4A5a681ECbAb1B2' }]));
-console.log('eth_getBalance        ', await t('eth_getBalance', ['0xCCE921455F07b3C655d75B2db4A5a681ECbAb1B2', 'latest']));
+console.log('alchemy_getAssetTransfers', await t('alchemy_getAssetTransfers', [{ fromBlock: '0x0', toBlock: 'latest', contractAddresses: ['0x58daec3116aae6d93017baaea7749052e8a04fa7'], category: ['erc721'], withMetadata: false, excludeZeroValue: false, maxCount: '0x3e8', toAddress: '0x000000000000000000000000000000000000dEaD' }]));
+console.log('eth_getBalance        ', await t('eth_getBalance', ['0x000000000000000000000000000000000000dEaD', 'latest']));

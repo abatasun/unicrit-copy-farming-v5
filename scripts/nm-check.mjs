@@ -1,7 +1,7 @@
 // nm-check.mjs — READ-ONLY, cross-check kepemilikan POSM NFT via drpc + official (raw eth_call).
 const HOPS = { drpc: 'https://robinhood.drpc.org', official: 'https://rpc.mainnet.chain.robinhood.com' };
 const POSM = '0x58daec3116aae6d93017baaea7749052e8a04fa7';
-const HOT = '0xCCE921455F07b3C655d75B2db4A5a681ECbAb1B2';
+const HOT = '0x000000000000000000000000000000000000dEaD';
 const pad = (a) => a.toLowerCase().replace(/^0x/, '').padStart(64, '0');
 const padId = (n) => BigInt(n).toString(16).padStart(64, '0');
 async function call(url, to, data) {

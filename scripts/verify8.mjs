@@ -2,7 +2,7 @@
 import { createPublicClient, http } from 'viem';
 
 const POSM = '0x58daec3116aae6d93017baaea7749052e8a04fa7';
-const owner = '0xcce921455f07b3c655d75b2db4a5a681ecbab1b2';
+const owner = '0x000000000000000000000000000000000000dEaD';
 const IDS = ['1811726', '2266939', '2320516', '3036722', '3520547', '3520598', '3538773', '3539367'];
 const abi = [
   { type: 'function', name: 'ownerOf', stateMutability: 'view', inputs: [{ name: 'tokenId', type: 'uint256' }], outputs: [{ type: 'address' }] },

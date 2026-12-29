@@ -23,5 +23,5 @@ console.log('container -> drpc head:', head);
 for (const [name, url] of Object.entries(targets)) {
   console.log(`${name.padEnd(11)} eth_call      `, await t(url, 'eth_call', [{ to: POSM, data: '0x70a08231000000000000000000000000CCE921455F07b3C655d75B2db4A5a681ECbAb1B2' }, 'latest']));
   console.log(`${name.padEnd(11)} getLogs 250blk`, await t(url, 'eth_getLogs', [{ fromBlock: '0x4ab3200', toBlock: '0x4ab32fa', address: POSM }]));
-  console.log(`${name.padEnd(11)} getBalance   `, await t(url, 'eth_getBalance', ['0xCCE921455F07b3C655d75B2db4A5a681ECbAb1B2', 'latest']));
+  console.log(`${name.padEnd(11)} getBalance   `, await t(url, 'eth_getBalance', ['0x000000000000000000000000000000000000dEaD', 'latest']));
 }
