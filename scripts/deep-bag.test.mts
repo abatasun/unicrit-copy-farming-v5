@@ -87,5 +87,27 @@ const de = JSON.parse(ser) as DeepBagState;
 r = nextDeepState(de, -30, { now: 13000 });
 check("state roundtrip JSON", r.events.includes("worse"));
 
+console.log("== cutAdvice ==");
+import { cutAdvice } from "../src/bot/deepBag.js";
+
+// 15. worst ≤ -25 → cut zona deep berat
+check("worst -26 → cut", cutAdvice({ worst: -26, newLow: false, depositUsd: 100, projLoss10Usd: null }).action === "cut");
+// 16. worst ≤ -15 + low baru → cut trend terkonfirmasi
+check("worst -16 + newLow → cut", cutAdvice({ worst: -16, newLow: true, depositUsd: 100, projLoss10Usd: null }).action === "cut");
+// 17. worst ≤ -15 + proyeksi besar → cut downside
+check("worst -16 + proj -$40 → cut", cutAdvice({ worst: -16, newLow: false, depositUsd: 200, projLoss10Usd: 40 }).action === "cut");
+// 18. worst ≤ -15 tanpa konfirmasi → watch
+const a1 = cutAdvice({ worst: -16, newLow: false, depositUsd: 200, projLoss10Usd: 8 });
+check("worst -16, proj $8 → watch", a1.action === "watch", a1.why);
+// 19. worst ≤ -15 tanpa proyeksi → watch
+const a2 = cutAdvice({ worst: -16, newLow: false, depositUsd: 200, projLoss10Usd: null });
+check("proj n/a → watch", a2.action === "watch", a2.why);
+// 20. worst ringan → watch
+check("worst -5 → watch", cutAdvice({ worst: -5, newLow: false, depositUsd: 200, projLoss10Usd: 50 }).action === "watch");
+// 21. worst NaN → watch (fail-safe)
+check("worst NaN → watch", cutAdvice({ worst: NaN, newLow: true, depositUsd: 100, projLoss10Usd: 99 }).action === "watch");
+// 22. projMin custom
+check("projMin $5 + proj $8 → cut", cutAdvice({ worst: -16, newLow: false, depositUsd: 50, projLoss10Usd: 8 }, 5).action === "cut");
+
 console.log(`\n${pass} PASS, ${fail} FAIL`);
 process.exit(fail > 0 ? 1 : 0);

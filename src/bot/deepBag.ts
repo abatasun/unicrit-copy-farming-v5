@@ -110,3 +110,62 @@ export function deepBagAlertText(params: {
     `78% loss bot. Cek /list: cut manual vs hold — data counterfactual dicatat.`
   );
 }
+
+// ─── Cut advice (rekomendasi close, BUKAN auto-close) ───────────────────────
+//
+// Studi jurnal 29/12: 62/866 episode ≤ -15% = 78% loss bot, hold median 33 jam
+// dan mayoritas berakhir realized loss — jadi default condong CUT, kecuali
+// bukti turun belum cukup. Tiga sinyal, urutan prioritas:
+//   1. worst ≤ -25%  → zona deep berat (54 siklus ≤ -30% = -$6.4k)
+//   2. worst ≤ -15% + low baru  → trend turun TERKONFIRMASI setelah cross
+//   3. worst ≤ -15% + proyeksi dump -10% ≥ $15 → downside > tahan
+// Selain itu WATCH (catat, jangan panik di noise ±1-2%).
+
+export type CutAdviceInput = {
+  /** pnlPct terburuk episode (worst dari nextDeepState). */
+  worst: number;
+  /** Event low baru sejak cross? (episode "worse") */
+  newLow: boolean;
+  /** Nilai deposit posisi USD. */
+  depositUsd: number | null;
+  /** Rugi USD bila dump tambahan -10% (dari kalkulator IL; null = tak terhitung). */
+  projLoss10Usd: number | null;
+};
+
+export type CutAdviceVerdict = {
+  action: "cut" | "watch";
+  why: string;
+};
+
+/** Rugi USD minimal yang dianggap "berarti" untuk memicu cut via proyeksi. */
+export const CUT_PROJ_LOSS_USD_MIN = Number(process.env.CF_CUT_PROJ_MIN_USD ?? 15);
+
+export function cutAdvice(inp: CutAdviceInput, projMinUsd = CUT_PROJ_LOSS_USD_MIN): CutAdviceVerdict {
+  if (Number.isFinite(inp.worst) && inp.worst <= -25) {
+    return { action: "cut", why: `worst ${inp.worst.toFixed(1)}% zona deep berat (studi: ≤-30% rata rugi besar)` };
+  }
+  if (Number.isFinite(inp.worst) && inp.worst <= -15 && inp.newLow) {
+    return { action: "cut", why: `low baru ${inp.worst.toFixed(1)}% setelah cross — trend turun terkonfirmasi` };
+  }
+  if (
+    Number.isFinite(inp.worst) &&
+    inp.worst <= -15 &&
+    inp.projLoss10Usd != null &&
+    inp.projLoss10Usd >= projMinUsd
+  ) {
+    return {
+      action: "cut",
+      why: `dump -10% lagi = -$${inp.projLoss10Usd.toFixed(0)} (deposit $${(inp.depositUsd ?? 0).toFixed(0)}) — downside melebihi biaya tahan`,
+    };
+  }
+  const parts: string[] = [];
+  if (Number.isFinite(inp.worst) && inp.worst <= -15) {
+    parts.push("worst ≤ -15 tapi tanpa low baru");
+    if (inp.projLoss10Usd == null) parts.push("proyeksi n/a");
+    else if (inp.projLoss10Usd < projMinUsd) parts.push(`proyeksi -10% cuma $${inp.projLoss10Usd.toFixed(0)}`);
+  }
+  return {
+    action: "watch",
+    why: parts.length ? parts.join(", ") : "belum di zona deep",
+  };
+}

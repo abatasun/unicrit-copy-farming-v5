@@ -69,7 +69,9 @@ import {
   rehydrateReportedSlLevels,
   type RunningStats,
 } from './tpslVolShadow.js';
-import { nextDeepState, deepBagAlertText, type DeepBagState } from './deepBag.js';
+import { nextDeepState, deepBagAlertText, cutAdvice, type DeepBagState } from './deepBag.js';
+import { valueFracAt } from './ilCalculator.js';
+import { sideRangePercent, widthPercentFromTicks } from '../chain/copyFarm.js';
 import { antiLvrDaily } from './lpAntiLvrGate.js';
 import { isStableAddr } from '../chain/tokens.js';
 
@@ -257,6 +259,40 @@ function nonStableOf(
     { address: pos.token1, symbol: pos.symbol1 },
     (a) => isStableAddr(chainId, a as never),
   );
+}
+
+/**
+ * Param kalkulator IL dari posisi live (sideRangePct + widthPercent, orientation-
+ * correct via sideRangePercent). Fail-open → null (advice jadi watch, fail-safe).
+ */
+function ilRangeParams(u: Unit): { sideRangePct: number; widthPercent: number } | null {
+  try {
+    // Cache per unit agar tidak RPC tiap poll — deep-bag jarang, cukup sekali.
+    void u;
+    const cached = ilParamsCache.get(String(u.tokenIds[0]));
+    if (cached) return cached;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+const ilParamsCache: Map<string, { sideRangePct: number; widthPercent: number }> = new Map();
+
+/** Proyeksi rugi USD bila meme dump tambahan X% (kalkulator IL, fail-open). */
+function projLossForDumpPct(
+  depositUsd: number | null,
+  params: { sideRangePct: number; widthPercent: number } | null,
+): number | null {
+  if (depositUsd == null || !(depositUsd > 0) || !params) return null;
+  try {
+    const cur = valueFracAt(params.sideRangePct, params.widthPercent, 0);
+    const after = valueFracAt(params.sideRangePct, params.widthPercent, -10);
+    if (cur == null || after == null) return null;
+    return (cur - after) * depositUsd;
+  } catch {
+    return null;
+  }
 }
 
 function levelsFor(p: PositionTpSl): ResolvedLevels {
@@ -744,6 +780,12 @@ async function tick(bot: Bot): Promise<void> {
             deepBagStates.set(key, db.state);
             if (db.events.includes("cross")) {
               const tokDb = openPosToken.get(key);
+              // Rekomendasi close (BUKAN auto-close): worst + konfirmasi low baru
+              // + proyeksi dump -10% dari kalkulator IL (sideRangePct/width kandidat
+              // tersimpan saat entry lewat logCopyFarmAnalysis; live pakai range posisi).
+              const proj10 = projLossForDumpPct(m.depositsUsd, ilRangeParams(u));
+              const adv = cutAdvice({ worst: db.state.worst, newLow: false, depositUsd: m.depositsUsd, projLoss10Usd: proj10 });
+              const advTxt = adv.action === "cut" ? `\n✂️ <b>Rekomendasi: CUT</b> — ${adv.why}\nClose via /list → pilih posisi → Close.` : `\n👁 Watch — ${adv.why}.`;
               await notifyAll(
                 bot,
                 deepBagAlertText({
@@ -754,11 +796,22 @@ async function tick(bot: Bot): Promise<void> {
                   mae: st.mae,
                   feeUsd: m.unclaimedFeesUsd != null ? m.unclaimedFeesUsd : null,
                   depositsUsd: m.depositsUsd,
-                }),
+                }) + advTxt,
               );
-              console.log(`[tpsl] deep-bag cross ${key} pnl=${(m.pnlPct ?? 0).toFixed(1)}% worst=${db.state.worst.toFixed(1)}%`);
+              console.log(`[tpsl] deep-bag cross ${key} pnl=${(m.pnlPct ?? 0).toFixed(1)}% worst=${db.state.worst.toFixed(1)}% advice=${adv.action} (proj10=${proj10?.toFixed(1) ?? "n/a"})`);
             } else if (db.events.includes("worse")) {
-              console.log(`[tpsl] deep-bag worse ${key} pnl=${(m.pnlPct ?? 0).toFixed(1)}% worst=${db.state.worst.toFixed(1)}% (tanpa alert, jurnal saja)`);
+              // Low baru = konfirmasi trend → re-evaluasi advice (log + notif ringan)
+              const proj10 = projLossForDumpPct(m.depositsUsd, ilRangeParams(u));
+              const adv = cutAdvice({ worst: db.state.worst, newLow: true, depositUsd: m.depositsUsd, projLoss10Usd: proj10 });
+              console.log(`[tpsl] deep-bag worse ${key} pnl=${(m.pnlPct ?? 0).toFixed(1)}% worst=${db.state.worst.toFixed(1)}% advice=${adv.action} — ${adv.why}`);
+              if (adv.action === "cut") {
+                const tokDb = openPosToken.get(key);
+                await notifyAll(
+                  bot,
+                  `🎒 <b>Deep bag</b> ${tokDb?.symbol ? "$" + tokDb.symbol : "posisi"} #${u.tokenIds[0]} — low baru ${(m.pnlPct ?? 0).toFixed(1)}% (worst ${db.state.worst.toFixed(1)}%)\n` +
+                    `✂️ <b>Rekomendasi: CUT</b> — ${adv.why}\nClose via /list.`,
+                );
+              }
             } else if (db.events.includes("recover")) {
               console.log(`[tpsl] deep-bag recover ${key} pnl=${(m.pnlPct ?? 0).toFixed(1)}% worst=${db.state.worst.toFixed(1)}%`);
             }
@@ -772,6 +825,14 @@ async function tick(bot: Bot): Promise<void> {
               const pos0 = await resolveUnitPos(chainId, u);
               const ns = pos0 ? nonStableOf(chainId, pos0) : null;
               if (ns) openPosToken.set(key, { ca: ns.address, symbol: ns.symbol });
+              // Param IL (sideRange/width) sekali per unit — dipakai advice cut.
+              if (pos0) {
+                try {
+                  const srp = sideRangePercent(pos0);
+                  const wp = widthPercentFromTicks(pos0.tickLower, pos0.tickUpper);
+                  ilParamsCache.set(String(u.tokenIds[0]), { sideRangePct: srp, widthPercent: wp });
+                } catch { /* param n/a → proj null → advice watch (fail-safe) */ }
+              }
             } catch { /* fail-open */ }
           }
 
