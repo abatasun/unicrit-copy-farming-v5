@@ -1,5 +1,5 @@
 // batch-bench.mjs — DI DALAM container. Tiru beban list-fast: 12 posisi × (ownerOf + getPoolAndPositionInfo), paralel.
-const K = process.env.AKEY || 'https://robinhood-mainnet.g.alchemy.com/v2/EwuAfHSm3GFBDRU71BCPu';
+const K = process.env.AKEY || 'https://robinhood-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_KEY ?? 'ALCHEMY_KEY_REQUIRED'}';
 const H = { alchemy: K, drpc: 'https://robinhood.drpc.org' };
 const POSM = '0x58daec3116aae6d93017baaea7749052e8a04fa7';
 const HOT = '0xCCE921455F07b3C655d75B2db4A5a681ECbAb1B2';

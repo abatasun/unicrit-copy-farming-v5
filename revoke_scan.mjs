@@ -4,7 +4,7 @@ import { createPublicClient, http, erc20Abi, getAddress, decodeFunctionResult, e
 import { readFileSync } from 'node:fs';
 
 const WALLET = '0xCCE921455F07b3C655d75B2db4A5a681ECbAb1B2';
-const RPCS = ['https://robinhood.drpc.org', 'https://robinhood-mainnet.g.alchemy.com/v2/EwuAfHSm3GFBDRU71BCPu'];
+const RPCS = ['https://robinhood.drpc.org', 'https://robinhood-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_KEY ?? 'ALCHEMY_KEY_REQUIRED'}'];
 const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
 const AGG_ABI = [{
   name: 'aggregate3', type: 'function', stateMutability: 'payable',

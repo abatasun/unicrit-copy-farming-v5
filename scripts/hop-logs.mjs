@@ -1,5 +1,5 @@
 // hop-logs.mjs — DI DALAM container. Pilih hop terbaik utk getLogs 250blk + cek eth_chainId.
-const K = process.env.AKEY || 'https://robinhood-mainnet.g.alchemy.com/v2/EwuAfHSm3GFBDRU71BCPu';
+const K = process.env.AKEY || 'https://robinhood-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_KEY ?? 'ALCHEMY_KEY_REQUIRED'}';
 const H = { drpc: 'https://robinhood.drpc.org', alchemy: K, blockmachine: 'https://rpc-robinhood.blockmachine.io', official: 'https://rpc.mainnet.chain.robinhood.com' };
 const POSM = '0x58daec3116aae6d93017baaea7749052e8a04fa7';
 async function t(url, method, params, timeout = 15000) {

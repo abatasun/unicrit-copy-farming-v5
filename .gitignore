@@ -4,9 +4,8 @@ dist/
 *.tsbuildinfo
 
 # Secrets & local runtime state (NEVER commit)
-.env
-.env.local
-.env.*.local
+.env*
+!.env.example
 data/**
 !data/.gitkeep
 
