@@ -27,6 +27,9 @@ import { effectiveSecBypassMode } from "../chain/copySecBypass.js";
 import { feeTpBaseResolved } from "../bot/feeTpPolicy.js";
 import { cutBaseResolved } from "../bot/exitCutPolicy.js";
 import { gateLabel, noCopyReason, shouldSkipCopy } from "../chain/usdgGate.js";
+import { recommendStrategy } from "../chain/strategyAdvisor.js";
+import { isStableAddr } from "../chain/tokens.js";
+import { logAdvisorShadow, type AdvisorShadowRow } from "./advisorShadowLog.js";
 import { dailyBreak, memeOfPair, reentryBlock, reentryCooldownHours, reentryLossThresholdUsd, dailyLossStopUsd, dailyLossStopUsdResolved,
 } from "../chain/copyRiskGate.js";
 import {
@@ -61,6 +64,7 @@ import { getSession, resetFlow } from "./session.js";
 import { isTelegram429, muteTelegramFromError, telegramMuteRemainingSec, telegramSendMuted } from "./telegramLimit.js";
 
 const POLL_MS = Math.max(2_000, Number(process.env.COPY_FARM_POLL_MS) || 10_000);
+const ZERO_ADDR = "0x0000000000000000000000000000000000000000";
 
 let timer: ReturnType<typeof setInterval> | null = null;
 let portfolioTimer: ReturnType<typeof setInterval> | null = null;
@@ -202,6 +206,63 @@ function withManualExit(
 ): string {
   const links = copyFarmManualLinks(l);
   return links.length ? `${text}\n\n<i>Manual exit</i>\n${links.join("\n")}` : text;
+}
+
+function logCopyShadowRow(a: CopyAnalysis, lane: "copy_pass" | "copy_skip"): void {
+  try {
+    const pos = a.position;
+    const gm = a.gmgn;
+    const depStable = isStableAddr(COPY_CHAIN, a.depositToken);
+    const advice = recommendStrategy({
+      protocol: pos.protocol,
+      fee: a.position.fee ?? 0,
+      tvlUsd: gm?.liquidityUsd ?? null,
+      volume24hUsd: gm?.volume24hUsd ?? null,
+      priceChange: {
+        m5: null,
+        h1: gm?.change1hPct ?? null,
+        h6: null,
+        h24: gm?.change24hPct ?? null,
+      },
+      txns: null,
+      depositIsStable: depStable,
+      poolHasNative: pos.protocol === "v4" &&
+        (String(pos.token0).toLowerCase() === ZERO_ADDR || String(pos.token1).toLowerCase() === ZERO_ADDR),
+      tickSpacing: pos.protocol === "v4" ? pos.poolKey?.tickSpacing ?? null : null,
+      currentWidthPercent: a.widthPercent ?? null,
+    });
+    const row: AdvisorShadowRow = {
+      ts: Math.floor(Date.now() / 1000),
+      chainId: COPY_CHAIN,
+      poolAddress: String(pos.poolAddress ?? "").toLowerCase(),
+      tokenCa: gm ? String(gm.address ?? "").toLowerCase() : null,
+      symbol: gm?.symbol ?? null,
+      protocol: pos.protocol,
+      fee: a.position.fee ?? null,
+      tvlUsd: gm?.liquidityUsd ?? null,
+      volume24hUsd: gm?.volume24hUsd ?? null,
+      priceChange: { h1: gm?.change1hPct ?? null, h24: gm?.change24hPct ?? null } as AdvisorShadowRow["priceChange"],
+      buyRatio1h: null,
+      depositIsStable: depStable,
+      poolHasNative: pos.protocol === "v4" &&
+        (String(pos.token0).toLowerCase() === ZERO_ADDR || String(pos.token1).toLowerCase() === ZERO_ADDR),
+      tickSpacing: pos.protocol === "v4" ? pos.poolKey?.tickSpacing ?? null : null,
+      adviceKey: advice.key,
+      adviceLabel: advice.label,
+      confidence: advice.confidence,
+      direction: advice.direction,
+      suggestedWidthPercent: advice.range.widthPercent ?? null,
+      rangePlacement: advice.range.placement ?? "",
+      userStrategy: "copy",
+      userManualBidAskMode: "",
+      userWidthPercent: a.widthPercent ?? null,
+      userId: getCopyFarm().operatorUserId ?? null,
+      lane,
+    };
+    logAdvisorShadow(row);
+  } catch {
+    /* shadow log tidak boleh mengganggu jalur copy */
+  }
 }
 
 async function notify(text: string, keyboard?: InlineKeyboard): Promise<void> {
@@ -573,6 +634,7 @@ async function handleNewOpens(opened: CopyAnalysis[]): Promise<void> {
       }
       if (a.skipReason) {
         logCopyFarmAnalysis("skipped", a);
+        logCopyShadowRow(a, "copy_skip");
         // Rate-limit GMGN = ban per-IP & sementara. Kandidat yang di-skip permanen
         // (ditandai `seen`) hilang begitu saja — jadi kalau ban-nya pendek dan
         // kandidatnya masih segar saat ban lewat, TAHAN (jangan tandai seen):
@@ -627,6 +689,7 @@ async function handleNewOpens(opened: CopyAnalysis[]): Promise<void> {
         logDefer(`menang ${a.key} — lolos setelah ditahan ${Math.round((Date.now() - heldSince) / 1000)}s`);
       }
       addCopyFarmSeen([a.key]);
+      logCopyShadowRow(a, "copy_pass");
       // Gate no-copy (aturan operator): saldo USDG di bawah ambang → jangan buka copy baru.
       // Read gagal → walletUsdgUsd() balikin Infinity (gate tidak memblokir), sudah di-log.
       const minUsdg = minCopyUsdg();
