@@ -1,0 +1,302 @@
+{
+ "0x819a9164461d4ae3ce170dca96e8781ac0bd466864ebce02afd81af698491396": {
+  "apr": 27236.342441708308,
+  "tvl": 7477.542258,
+  "pair": "WETH/SEA"
+ },
+ "0xd5b94b13d1572e5e559f232cee4d7c0cb330ad094024318cf6953aa41cb4ba34": {
+  "apr": 14236.955957294691,
+  "tvl": 5792.448823,
+  "pair": "ETH/AI"
+ },
+ "0xda68e27d381942b95d8c51fa4ee9a909af133f090343df98970aade32fa05e50": {
+  "apr": 14116.801941816098,
+  "tvl": 1752.372834,
+  "pair": "PAWS/USDG"
+ },
+ "0x08ff04a3dc1da2bf021d15bb2deeee3aa98d64264a66f458855d598c1472c786": {
+  "apr": 10429.36046360532,
+  "tvl": 18603.702521,
+  "pair": "ETH/ABYSS"
+ },
+ "0xf45fbf83cf62188919be244039da5bfa203a992b": {
+  "apr": 8646.24075424021,
+  "tvl": 10113.685974,
+  "pair": "WETH/GRAPHITEBOOM"
+ },
+ "0x98244cb41c44ea91ea643ba3cc1e0e0a89fe94d4b265dc0ff806997de567185c": {
+  "apr": 8371.263293068074,
+  "tvl": 3953.359812,
+  "pair": "ETH/HIVE"
+ },
+ "0x497d19833ebab0934a369c21f6e813c6e71a67a5529e9b8bbe3a7ffff8ac35e2": {
+  "apr": 8262.595510403196,
+  "tvl": 8049.202068,
+  "pair": "FABLE/USDG"
+ },
+ "0x5b4649defb9728a2d51e5f22c3daee1e75bbd824e84f469da4f66e86a20063b4": {
+  "apr": 7476.584673264068,
+  "tvl": 17753.677866,
+  "pair": "ROBIN/USDG"
+ },
+ "0xbe865f3a82443507f77b925b8db8e9b61cf7c45344062c4eda3766900bacb183": {
+  "apr": 6796.465092495085,
+  "tvl": 1749.279951,
+  "pair": "USDG/LIEGE"
+ },
+ "0x39fbf121501470d2998ba38fe9fe704236e14208f670b913c9cf3cb43c00d45b": {
+  "apr": 6795.401865062318,
+  "tvl": 4596.599242,
+  "pair": "PRISM/USDG"
+ },
+ "0x192b6fb44b3cf3f1faba12a12b8d133d8b430f15f4cd6e2fe972753ec1bebca9": {
+  "apr": 6653.225607131148,
+  "tvl": 2098.061821,
+  "pair": "USDG/VECTIS"
+ },
+ "0x1ba5afb2f3396c67f6b9535483e2c8a45ec590b1e630686841b48b0eb2de19ec": {
+  "apr": 5782.694556529151,
+  "tvl": 11618.393733,
+  "pair": "USDG/PARLEY"
+ },
+ "0xf1b76ce1940492c60cd8748af63645d846afa79ad425a262c1b77fdca2664f25": {
+  "apr": 5719.589312417434,
+  "tvl": 14063.553387,
+  "pair": "SCROOGE/USDG"
+ },
+ "0x74a0a8d315ae1be3a4fce827f33f71b2c6e021a93c0d934ecbda6882e86b2aa2": {
+  "apr": 5471.867605014029,
+  "tvl": 20861.883312,
+  "pair": "ZERO/USDG"
+ },
+ "0xbfcd73f8d3d1d327697901327a6bf546287898b385521d8dcd571c4b16524593": {
+  "apr": 5211.168375184167,
+  "tvl": 5722.572311,
+  "pair": "USDG/V4"
+ },
+ "0xc0358cddd09dcc14f348e1667adbf8d1ff515572105d9c10641f8adbf4094bf9": {
+  "apr": 5089.810031533225,
+  "tvl": 1154.619397,
+  "pair": "USDG/PARLEY"
+ },
+ "0x7074d9677ead6188ea2123e3ba25e041aa0ffee59781235d2efd8a0177af9824": {
+  "apr": 5005.121454926463,
+  "tvl": 3430.446856,
+  "pair": "USDG/LOOM"
+ },
+ "0xfd3edac861f3c037f0b94008720e926cc8bb1f0e3737320fc80d38b80870591a": {
+  "apr": 4694.697034685607,
+  "tvl": 1796.322725,
+  "pair": "USDG/RAIL"
+ },
+ "0x1043a1bae4e6cf79d637151c04be82465f6317da5524a0e72cd6611cf345cb49": {
+  "apr": 4465.995895058834,
+  "tvl": 1689.582393,
+  "pair": "ETH/ABYSS"
+ },
+ "0x59e9927383bc2dde324836581b2594d058edba6d196ab7f44522a2284259ae1b": {
+  "apr": 4465.71205411707,
+  "tvl": 17747.204486,
+  "pair": "USDG/ANYR"
+ },
+ "0x9df4fe68068d0633457694c9b2d4a985637e48f8de74881018137c4eb3d20c66": {
+  "apr": 4373.667597057554,
+  "tvl": 4264.838558,
+  "pair": "ETH/LOOM"
+ },
+ "0xb0e3537ee662b585332c1cd4bbab1177a247aebb524b7cce8ae470e096bf2596": {
+  "apr": 4196.940900379005,
+  "tvl": 13386.509216,
+  "pair": "ETH/TRACK"
+ },
+ "0xb35bad578b6a8396f54c2aadc78d8b08461d5597cccaef02618cbbfad32f68b4": {
+  "apr": 4177.717325460277,
+  "tvl": 37926.847331,
+  "pair": "ETH/V4"
+ },
+ "0xb26d16dabf4a7b61caf22e8354538e1808c9ffb50e07f72cca5585a3e1f3864e": {
+  "apr": 3980.991593401935,
+  "tvl": 17311.365744,
+  "pair": "ETH/BRIM"
+ },
+ "0xaddf35795d762aa5dc0b4adefdcdd242e72cd2532730eecb7392671568e4c72d": {
+  "apr": 3980.750978801925,
+  "tvl": 1553.461431,
+  "pair": "ETH/GRAPHITEBOOM"
+ },
+ "0xdcfb83dab8afd5d23cfa386c18ea12b76f33a215ef11b2fcc049f95f2d05b2b0": {
+  "apr": 3878.2236215798157,
+  "tvl": 16614.169564,
+  "pair": "ZERO/USDG"
+ },
+ "0xfb0ef81809d9d57e4b1b8fb1b2767c75253a357faa623db0d9e2bfd9711180dd": {
+  "apr": 3808.467197554094,
+  "tvl": 29688.363069,
+  "pair": "USDG/ANYR"
+ },
+ "0x00862e6fcc0649d8c350b169794d757d00bd5d0220f1969470a950dd47bdfc9b": {
+  "apr": 3789.8185465002484,
+  "tvl": 12004.023443,
+  "pair": "SUITED/USDG"
+ },
+ "0x132c9dfa976c67dd1383494d2120ccc2a01a220e6257533c4e22f69367363429": {
+  "apr": 3743.7427444904697,
+  "tvl": 5718.32621,
+  "pair": "ETH/ANYR"
+ },
+ "0xa1ac13f3ddc036a0de70a8154ddaecb86f237941e4971d5a57f4f8b37ca2cd46": {
+  "apr": 3741.887435688213,
+  "tvl": 6135.283107,
+  "pair": "USDG/VRAX"
+ },
+ "0x99a224fc0ffee02857d0887bc3ae62326a59124a375669a2b8bbf6a02fb49c34": {
+  "apr": 3723.1144916683734,
+  "tvl": 10363.590019,
+  "pair": "ETH/HOOJA"
+ },
+ "0xcdd4b7a8b21dea0fb8cec848a77fe70df782c23dddb5ca9f5b36a74625cd7361": {
+  "apr": 3649.784368678258,
+  "tvl": 1185.292534,
+  "pair": "USDG/OFY"
+ },
+ "0xc5e5de69e90c1ae8a47f853731c9240aae075dcdd0e705339842ccc91805c0a9": {
+  "apr": 3643.440470138675,
+  "tvl": 10128.396761,
+  "pair": "SUITED/USDG"
+ },
+ "0x8e0cec2ae12c2018d5fee5f8b0f8ece592bd86a031ce061be6aa53dddf2cd478": {
+  "apr": 3606.990144819847,
+  "tvl": 6922.414473,
+  "pair": "USDG/PARLEY"
+ },
+ "0x666326b7e044b6d79696983daf76ae4ebe072dfe703e2b97719730917e774422": {
+  "apr": 3499.530002346881,
+  "tvl": 43281.942812,
+  "pair": "PANDAKEY/USDG"
+ },
+ "0x87e804201f9a668235226cd3265e2273c35d95a98fb0eb59caf4c034212ad5d7": {
+  "apr": 3381.5166256768625,
+  "tvl": 2817.943479,
+  "pair": "USDG/AGI"
+ },
+ "0x66e537ea499a77ad602236841bfe747f37dd6eb963d3981684c06b1aa67b5be8": {
+  "apr": 3377.1694264692956,
+  "tvl": 1772.652782,
+  "pair": "ETH/HETH"
+ },
+ "0x435ea42b2792a22de296bee4e8013f4fa102f0cc04983443ff79549f847db577": {
+  "apr": 3352.6024182967776,
+  "tvl": 29564.255926,
+  "pair": "USDG/VRAX"
+ },
+ "0xd31188cd6f2d843508c0299b4966b2b5049283e5dcc6dc941c08bc6c488c5ed4": {
+  "apr": 3245.948622062869,
+  "tvl": 2663.287999,
+  "pair": "SGT/USDG"
+ },
+ "0xc099f92decbf61797d8ddc79562975409513e0bfb5fbdbe3dfd3061370bbc56c": {
+  "apr": 3235.704530705555,
+  "tvl": 2396.371764,
+  "pair": "USDG/CODEMEN"
+ },
+ "0xf8162a6d26cda2971453adc78c41fc00d383b2c2b0d71fd2200289175b7d1c2b": {
+  "apr": 3055.3548263244393,
+  "tvl": 123071.222715,
+  "pair": "ETH/AI"
+ },
+ "0x5f0628c7ac261c1594be9a23098b82a19084fa29c48bd4c5c16337b6788092bf": {
+  "apr": 2997.13897944194,
+  "tvl": 3024.632545,
+  "pair": "ETH/GRIFT"
+ },
+ "0x46c24538a851e105a217d2b9b23e2f7f1cb47fbc136572c92d023e36bebd98fe": {
+  "apr": 2994.7485894871816,
+  "tvl": 27393.436618,
+  "pair": "USDG/NOSH"
+ },
+ "0x3416b8d8aa6ae642ffdc2f65165ff479d4bd3007": {
+  "apr": 2958.5464105647047,
+  "tvl": 146726.624443,
+  "pair": "WETH/ASTRO"
+ },
+ "0x96f12c509f418dd357b46a275bc5021dafbd23a1e318ccc062e680422ca961b8": {
+  "apr": 2877.0710818738567,
+  "tvl": 20529.438321,
+  "pair": "USDG/PRIORS"
+ },
+ "0x238c13b309c22221ce1c14827438edb85378f1ec2417c6533fa90370b031599e": {
+  "apr": 2784.9957247605853,
+  "tvl": 137812.972583,
+  "pair": "ETH/KNIGHTCAT"
+ },
+ "0x4988bbdee5fd7b28dc0829508bbe6c610d65c18bf3ffd2e9a90d0b50c246cb30": {
+  "apr": 2761.7608409180493,
+  "tvl": 3883.143625,
+  "pair": "USDG/PEPES"
+ },
+ "0xa7a5b884d2fee470c20d2cd4c2b96201bc57425b5a1e28af875cd5b837e323d2": {
+  "apr": 2607.2041608064474,
+  "tvl": 18866.383563,
+  "pair": "ETH/ROBOTS"
+ },
+ "0xa6f026074bc3612acfdd2d2f174a05929e1dd6f34cae50d01669f47ce8daa0c5": {
+  "apr": 2602.418041712371,
+  "tvl": 1932.311036,
+  "pair": "USDG/RAXOL"
+ },
+ "0x0e44ed3a915856c833274e7b4915ab7a0e767347e68c12678db81880d7dc0d29": {
+  "apr": 2583.121090626054,
+  "tvl": 3717.947619,
+  "pair": "ROO/USDG"
+ },
+ "0x046065811b573c0f01ba2b2cf2b69c30b4581e9b72f1a1a9960a773bb8f165fd": {
+  "apr": 2560.6688560881657,
+  "tvl": 94630.483644,
+  "pair": "USDG/V4"
+ },
+ "0xd4404745b9d5e6632471749b5057cdd3a79ec48c6b0ec3663a884cd1c98273ec": {
+  "apr": 2552.595308247582,
+  "tvl": 8557.259844,
+  "pair": "USDG/GENIE"
+ },
+ "0xd769b1b17ba6936d0f9efd289526c74f582a15daebd2bdf86134518010d5ec7b": {
+  "apr": 2539.8955937683536,
+  "tvl": 12591.932088,
+  "pair": "USDG/AGI"
+ },
+ "0x41b5a07139fee588c0c4457299bf5b048c9dbd2814efd2de8b1c6777b013d70a": {
+  "apr": 2525.1143477937376,
+  "tvl": 17975.186253,
+  "pair": "ETH/ENCOTEKI"
+ },
+ "0x4db892acc7c64fb9b778af4d6052813ab126db072246246e9c6701bd8dce1205": {
+  "apr": 2430.381611242936,
+  "tvl": 3164.012623,
+  "pair": "USDG/ERRAND"
+ },
+ "0xf840c2ed4820cb90ca210c113a60276074422cb3186e51a3f0a3d80f57e24f77": {
+  "apr": 2430.206978518164,
+  "tvl": 47156.541157,
+  "pair": "ETH/PRISM"
+ },
+ "0xdf36b1014675b5b931b69c15c8b4358ef0b4a972": {
+  "apr": 2426.3518931918557,
+  "tvl": 18257.794163,
+  "pair": "WETH/PRIORS"
+ },
+ "0xe0b91ae9110a4c4b7e6c8ed5198f1d0bbd20a49ede7460547083835c59b28dc0": {
+  "apr": 2400.4955716460936,
+  "tvl": 2660.681706,
+  "pair": "USDG/OFY"
+ },
+ "0x7589aa9ea817da162aea33fa9cfe56817983bf4612a204c090d4f2368f0f216d": {
+  "apr": 2378.035836301005,
+  "tvl": 26498.389161,
+  "pair": "USDG/HADES"
+ },
+ "0xfb3d4a4744efbcc182a63d5f8c82f0599c5676bb0cfe6d693b4221e233dd8209": {
+  "apr": 2372.37609368918,
+  "tvl": 1414.803628,
+  "pair": "SUITED/USDG"
+ }
+}

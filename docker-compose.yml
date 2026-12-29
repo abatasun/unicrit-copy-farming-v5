@@ -1,0 +1,43 @@
+services:
+  bot:
+    build: .
+    container_name: unicrit-bot
+    env_file:
+      - .env
+    environment:
+      # Override if you want another country/city (default Singapore)
+      NORDVPN_COUNTRY: ${NORDVPN_COUNTRY:-Singapore}
+      # Bot looks for gmgn-cli on PATH (installed globally in the image)
+      GMGN_CLI_PATH: gmgn-cli
+      # Levels used by the ONE-TIME TP/SL enrollment backfill (already-open positions)
+      # and then written into prefs, so future mints enrol with the same numbers.
+      CF_TPSL_TP_PERCENT: ${CF_TPSL_TP_PERCENT:-10}
+      CF_TPSL_SL_PERCENT: ${CF_TPSL_SL_PERCENT:-20}
+      CF_FEE_TP: ${CF_FEE_TP:-off}
+      CF_FEE_TP_PCT: ${CF_FEE_TP_PCT:-1.2}
+      CF_FEE_TP_MAX_H: ${CF_FEE_TP_MAX_H:-24}
+      CF_HOT_CUT: ${CF_HOT_CUT:-off}
+      CF_HOT_CUT_YIELD: ${CF_HOT_CUT_YIELD:-30}
+      CF_HOT_CUT_MIN_FEE: ${CF_HOT_CUT_MIN_FEE:-0.4}
+      CF_HOT_CUT_MAX_H: ${CF_HOT_CUT_MAX_H:-4}
+      CF_SLEEPY_CUT: ${CF_SLEEPY_CUT:-off}
+      CF_SLEEPY_CUT_MIN_H: ${CF_SLEEPY_CUT_MIN_H:-6}
+      CF_SLEEPY_CUT_YIELD: ${CF_SLEEPY_CUT_YIELD:-0.5}
+      CF_EXIT_SHADOW: ${CF_EXIT_SHADOW:-on}
+    volumes:
+      # Persist wallets, ledger, copy-farm log
+      - ./data:/app/data
+      # GMGN API key + keypair (host: run `gmgn-cli config` once). Read-only.
+      # Default: ~/.config/gmgn — override with GMGN_CONFIG_DIR in shell/.env
+      - "${GMGN_CONFIG_DIR:-${HOME}/.config/gmgn}:/root/.config/gmgn:ro"
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    devices:
+      - /dev/net/tun
+    sysctls:
+      # NordVPN docs: avoid IPv6 leaks when tunnel is IPv4-only
+      - net.ipv6.conf.all.disable_ipv6=1
+    # Docker Desktop (macOS/Windows) sometimes needs this for TUN
+    privileged: true
+    restart: unless-stopped

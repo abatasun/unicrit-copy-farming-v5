@@ -1,0 +1,14 @@
+node_modules
+dist
+data
+.git
+.cursor
+.env
+.env.*
+!.env.example
+*.log
+*.md
+tasks
+scripts
+agent-tools
+.DS_Store

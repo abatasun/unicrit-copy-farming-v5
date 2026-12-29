@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+TOKEN="${NORDVPNTOKEN:-}"
+COUNTRY="${NORDVPN_COUNTRY:-Singapore}"
+
+if [[ -z "$TOKEN" ]]; then
+  echo "ERROR: NORDVPNTOKEN is empty. Set it in .env"
+  exit 1
+fi
+
+# NordVPN first-run asks analytics consent with yes/no (not y/n).
+# Container has no TTY — always answer via stdin.
+nv() {
+  printf 'no\n' | nordvpn "$@"
+}
+
+# TUN device (needed for NordLynx / WireGuard)
+mkdir -p /dev/net
+if [[ ! -c /dev/net/tun ]]; then
+  mknod /dev/net/tun c 10 200 || true
+fi
+
+# Clean stale runtime state from an unclean stop. A leftover socket file makes the
+# CLI report "We couldn't reach System Daemon" while the daemon is still booting.
+pkill -x nordvpnd 2>/dev/null || true
+rm -f /run/nordvpn/nordvpnd.sock /run/nordvpn/nordvpnd.pid 2>/dev/null || true
+mkdir -p /run/nordvpn
+
+echo "[vpn] starting nordvpn daemon..."
+/etc/init.d/nordvpn start || true
+
+# Wait until the CLI can actually TALK to the daemon. The socket file appears
+# ~1s before nordvpnd finishes initialising telio/wireguard, and hitting it too
+# early is what caused the old "couldn't reach System Daemon" restart loop.
+echo "[vpn] waiting for daemon to answer..."
+ready=0
+for _ in $(seq 1 90); do
+  if nv status >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 2
+done
+if [[ "$ready" != "1" ]]; then
+  echo "[vpn] WARN: nordvpnd unreachable after 180s — continuing WITHOUT guaranteed tunnel"
+else
+  echo "[vpn] daemon ready"
+fi
+
+if [[ "$ready" == "1" ]]; then
+  echo "[vpn] declining analytics (non-interactive)..."
+  nv set analytics off 2>/dev/null || true
+
+  # Non-fatal settings — older CLI versions may differ
+  nv set technology NordLynx 2>/dev/null || true
+  nv set killswitch on 2>/dev/null || true
+  nv set autoconnect on 2>/dev/null || true
+
+  if ! nv account >/dev/null 2>&1; then
+    echo "[vpn] logging in with token..."
+    for i in 1 2 3 4 5; do
+      out="$(nv login --token "$TOKEN" 2>&1 || true)"
+      if grep -qiE 'welcome|already logged in|logged in' <<<"$out"; then
+        echo "[vpn] login ok (attempt $i)"
+        break
+      fi
+      echo "[vpn] login attempt $i failed — retry in 10s"
+      sleep 10
+    done
+  else
+    echo "[vpn] already logged in"
+  fi
+
+  echo "[vpn] connecting to ${COUNTRY}..."
+  for i in 1 2 3 4 5; do
+    out="$(nv connect "$COUNTRY" 2>&1 || true)"
+    if grep -qiE 'connected|already connected' <<<"$out"; then
+      echo "[vpn] connect ok (attempt $i)"
+      break
+    fi
+    echo "[vpn] connect attempt $i failed — retry in 15s"
+    sleep 15
+  done
+
+  echo "[vpn] status:"
+  nv status || true
+fi
+
+# Never let VPN trouble keep the bot down: the LP/copy-farm work must keep running.
+echo "[app] starting bot..."
+cd /app
+exec node dist/index.js

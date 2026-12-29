@@ -1,0 +1,35 @@
+# Dependencies & build
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Secrets & local runtime state (NEVER commit)
+.env
+.env.local
+.env.*.local
+data/**
+!data/.gitkeep
+
+# OS / editor
+.DS_Store
+*.log
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Optional local overrides
+WALLET_PATH
+*.pem
+
+# Local backups (bisa berisi .env lama) — jangan pernah commit
+backups/
+# Test artifacts
+.pytest_cache/
+__pycache__/
+*.pyc
+
+# Cache & binary lokal
+.crypto_regime_cache/
+*.bin
+revoke_scan2_result.json
