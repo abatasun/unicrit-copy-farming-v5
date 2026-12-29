@@ -104,6 +104,8 @@ export type UserSession = {
   secBlockText?: string;
   /** Timestamp tekan terakhir tombol cek keamanan (dedupe 20 s). */
   secCheckAt?: number;
+  /** P1: true saat pipeline mint manual masih jalan — klik Confirm/Force/Unsafe kedua ditolak (anti-mint-dobel). */
+  mintBusy?: boolean;
   /** Hasil 🧬 Rug-scan (vet_rug via host bridge) yang menempel di kartu preview. */
   rugScanLine?: string;
   /** Pending create-v4 flow (no existing pool for this CA) */

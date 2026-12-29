@@ -86,16 +86,52 @@ export function rugScanKick(chainId: SupportedChainId, ca: string): void {
 /**
  * Minta scan penuh dan TUNGGU bounded (dipakai tombol 🔍 Cek keamanan).
  * Cache fresh → balik langsung. Bridge mati/timeout → null (fail-open).
+ * P2 (2026-12-30): share in-flight promise per CA — pemanggil kedua (Confirm saat
+ * sec:check masih jalan) memakai scan yang sama, bukan menulis request dobel;
+ * budget tunggu tiap pemanggil bebas (race), scan asli jalan sampai tuntas → cache.
  */
+const inflight = new Map<string, Promise<RugVerdict | null>>();
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+/** Promise scan penuh (shared, 75s budget) — hasilnya selalu ditulis ke cache file. */
+export function rugScanPromise(
+  chainId: SupportedChainId,
+  ca: string,
+): Promise<RugVerdict | null> {
+  const chain = chainSlug(chainId);
+  const key = ca.toLowerCase();
+  const ifKey = `${chain}:${key}`;
+  const existing = inflight.get(ifKey);
+  if (existing) return existing;
+  const p = rugScanAwaitUncached(chainId, ca, 75_000).finally(() => inflight.delete(ifKey));
+  inflight.set(ifKey, p);
+  return p;
+}
+
+/** Cache-first + race dengan budget pemanggil. null = belum siap dalam budget tsb. */
 export async function rugScanAwait(
+  chainId: SupportedChainId,
+  ca: string,
+  timeoutMs = 60_000,
+): Promise<RugVerdict | null> {
+  const cached = rugScanCached(chainId, ca);
+  if (cached) return cached;
+  return Promise.race([
+    rugScanPromise(chainId, ca),
+    sleep(timeoutMs).then(() => null),
+  ]);
+}
+
+async function rugScanAwaitUncached(
   chainId: SupportedChainId,
   ca: string,
   timeoutMs = 60_000,
 ): Promise<RugVerdict | null> {
   const chain = chainSlug(chainId);
   const key = ca.toLowerCase();
-  const cached = rugScanCached(chainId, ca);
-  if (cached) return cached;
 
   const id = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   try {

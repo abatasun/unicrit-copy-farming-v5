@@ -27,7 +27,7 @@ import {
   rugScanAwait,
   rugScanCached,
   rugScanKick,
-  type RugVerdict,
+  rugScanPromise,
 } from './rugScan.js';
 import {
   getSession,
@@ -2866,6 +2866,13 @@ export function createBot(): Bot {
       return;
     }
 
+    // P4: hapus keyboard SEGERA — jendela klik-dobel tertutup, feedback visual instan.
+    try {
+      await ctx.editMessageReplyMarkup();
+    } catch {
+      /* kartu mungkin sudah berganti — abaikan */
+    }
+
     // Re-check live mismatch before mint (pool tick can move)
     try {
       const built = await buildMintConfirmMessage(s);
@@ -2885,6 +2892,12 @@ export function createBot(): Bot {
       console.warn('[mint:confirm recheck]', e instanceof Error ? e.message : e);
     }
 
+    // P1: anti-mint-dobel — pipeline masih jalan dari klik sebelumnya
+    if (s.mintBusy) {
+      await ctx.answerCallbackQuery({ text: '⏳ Mint masih diproses — tunggu kartu hasil' }).catch(() => {});
+      return;
+    }
+
     await executeMintFromConfirm(ctx, s);
   });
 
@@ -2894,6 +2907,17 @@ export function createBot(): Bot {
     const s = getSession(ctx.from!.id);
     if (!s.selectedPool || !s.depositToken) {
       await ctx.answerCallbackQuery({ text: 'Session expired — paste CA again' });
+      return;
+    }
+    // P4: hapus keyboard SEGERA (anti klik-dobel)
+    try {
+      await ctx.editMessageReplyMarkup();
+    } catch {
+      /* ignore */
+    }
+    // P1: anti-mint-dobel
+    if (s.mintBusy) {
+      await ctx.answerCallbackQuery({ text: '⏳ Mint masih diproses — tunggu kartu hasil' }).catch(() => {});
       return;
     }
     await executeMintFromConfirm(ctx, s);
@@ -2907,7 +2931,18 @@ export function createBot(): Bot {
       await ctx.answerCallbackQuery({ text: 'Session expired — paste CA again' });
       return;
     }
+    // P1: anti-mint-dobel
+    if (s.mintBusy) {
+      await ctx.answerCallbackQuery({ text: '⏳ Mint masih diproses — tunggu kartu hasil' }).catch(() => {});
+      return;
+    }
     s.mintSecurityBypass = true;
+    // P4: hapus keyboard SEGERA (anti klik-dobel)
+    try {
+      await ctx.editMessageReplyMarkup();
+    } catch {
+      /* ignore */
+    }
     await ctx.answerCallbackQuery({ text: '⚠️ Bypass — minting…' }).catch(() => {});
     await executeMintFromConfirm(ctx, s);
   });
@@ -2927,7 +2962,9 @@ export function createBot(): Bot {
       await ctx.answerCallbackQuery({ text: 'Tidak ada preview mint yang aktif' });
       return;
     }
-    if (s.secCheckAt && Date.now() - s.secCheckAt < 20_000) {
+    // P5 (2026-12-30): dedupe 20s→5s — kartu dulu hanya placeholder "jalan di background",
+    // cek ulang cepat aman; hasil dedupe via in-flight promise rugScan (bukan permintaan baru).
+    if (s.secCheckAt && Date.now() - s.secCheckAt < 5_000) {
       await ctx.answerCallbackQuery({ text: 'Baru saja dicek — hasil ada di kartu' });
       return;
     }
@@ -2970,29 +3007,25 @@ export function createBot(): Bot {
     if (sec.action === 'block') {
       console.warn(`[mint] security BLOCK (cek manual) · ${sec.reason} · ${s.selectedPool?.label ?? s.createV4Meme ?? ''}`);
     }
-    // 🧬 Rug-scan penuh (bounded 60 s) — hanya di tombol eksplisit, bukan di preview.
-    let rugLineOut: string | null = null;
-    {
-      let memeLike: Address | undefined;
-      if (kind === 'createv4') {
-        memeLike = (s.createV4Meme ?? s.tokenCa) as Address | undefined;
-      } else {
-        try {
-          const { isCoreToken } = await import('../chain/swap.js');
-          const cands = [
-            (s.selectedPool?.poolKey?.currency0 ?? s.selectedPool?.token0) as Address | undefined,
-            (s.selectedPool?.poolKey?.currency1 ?? s.selectedPool?.token1) as Address | undefined,
-          ];
-          memeLike = cands.find((a) => a && !isCoreToken(s.chainId, a)) ?? undefined;
-        } catch {
-          memeLike = undefined;
-        }
-      }
-      if (memeLike) {
-        const rv: RugVerdict | null = await rugScanAwait(s.chainId, memeLike, 60_000);
-        rugLineOut = rugLineFromVerdict(rv);
+    // 🧬 Rug-scan — P2: BACKGROUND (share in-flight per CA), kartu TIDAK diblokir menunggu 60s.
+    let memeLike: Address | undefined;
+    if (kind === 'createv4') {
+      memeLike = (s.createV4Meme ?? s.tokenCa) as Address | undefined;
+    } else {
+      try {
+        const { isCoreToken } = await import('../chain/swap.js');
+        const cands = [
+          (s.selectedPool?.poolKey?.currency0 ?? s.selectedPool?.token0) as Address | undefined,
+          (s.selectedPool?.poolKey?.currency1 ?? s.selectedPool?.token1) as Address | undefined,
+        ];
+        memeLike = cands.find((a) => a && !isCoreToken(s.chainId, a)) ?? undefined;
+      } catch {
+        memeLike = undefined;
       }
     }
+    const rugCached = memeLike ? rugScanCached(s.chainId, memeLike) : null;
+    const rugPlaceholder = '🧬 Rug-scan jalan di background — hasil menyusul di kartu ini…';
+    const rugLineOut = rugCached ? rugLineFromVerdict(rugCached) : memeLike ? rugPlaceholder : null;
     const out = base ? `${base}\n\n${line}${rugLineOut ? `\n${rugLineOut}` : ''}` : `${line}${rugLineOut ? `\n${rugLineOut}` : ''}`;
     try {
       await ctx.editMessageText(out, { reply_markup: kb });
@@ -3004,9 +3037,47 @@ export function createBot(): Bot {
         /* ignore */
       }
     }
+
+    // Fase-2 background: tempel hasil rug-scan saat siap.
+    // Skip bila mint sudah jalan (jangan timpa kartu progress) atau flow sudah pindah.
+    if (memeLike && !rugCached) {
+      const chatId = ctx.chat?.id;
+      const msgId = ctx.callbackQuery?.message?.message_id;
+      const stepSnapshot = s.step;
+      void (async () => {
+        try {
+          const rv = await rugScanPromise(s.chainId, memeLike!);
+          if (!rv) return; // bridge down — biarkan placeholder, jangan spam edit
+          if (s.mintBusy) return;
+          if (s.step !== stepSnapshot) return;
+          if (!chatId || !msgId) return;
+          const rugLine = rugLineFromVerdict(rv);
+          const out2 = out.split(rugPlaceholder).join(rugLine);
+          await ctx.api.editMessageText(chatId, msgId, out2, { reply_markup: kb });
+        } catch {
+          /* kartu sudah berganti / edit gagal — abaikan (fail-open) */
+        }
+      })();
+    }
   });
 
   async function executeMintFromConfirm(
+    ctx: Context,
+    s: UserSession,
+    opts?: { fromCommand?: boolean },
+  ): Promise<void> {
+    // P1: hard-lock anti-mint-dobel — flag diset SEBELUM await pertama (atomik di JS),
+    // dibuka di finally supaya semua jalur keluar (sukses / block security / gagal / throw)
+    // selalu membersihkan. Guard per-handler di atas hanya fast-path UX.
+    s.mintBusy = true;
+    try {
+      await executeMintFromConfirmInner(ctx, s, opts);
+    } finally {
+      s.mintBusy = false;
+    }
+  }
+
+  async function executeMintFromConfirmInner(
     ctx: Context,
     s: UserSession,
     opts?: { fromCommand?: boolean },
@@ -3088,7 +3159,9 @@ export function createBot(): Bot {
         ];
         const scanCa =
           cands.find((a) => a && !isCoreToken(s.chainId, a)) ?? undefined;
-        const v = scanCa ? await rugScanAwait(s.chainId, scanCa, 45_000) : null;
+        // P2: budget pendek — scan penuh dipangkatkan via kick preview / fase-2 sec:check.
+        // Cache biasanya sudah ada saat Confirm; kalau belum, jangan blokir mint 45s.
+        const v = scanCa ? await rugScanAwait(s.chainId, scanCa, 5_000) : null;
         const rugLine = rugLineFromVerdict(v);
         prepLines.push(rugLine);
         if (v?.score != null && v.score >= 70) {

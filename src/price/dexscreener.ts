@@ -34,13 +34,60 @@ export type DexPair = {
 const priceCache = new Map<string, { usd: number; at: number }>();
 const CACHE_MS = 60_000; // 60s — enough for /list to reuse prices across positions
 
+// P3 (2026-12-30): shared token-bucket rate limiter. Semua komponen (list-fast,
+// tpsl measure, security gate, advisor, preview mint) berebut kuota DexScreener
+// yang sama via IP egress bersama; burst paralel → 429 → retry → handler lambat.
+// Kuota publik DexScreener ~300 req/min → jaga 4 req/s + burst 8, FIFO adil.
+const DS_RPS = 4;
+const DS_BURST = 8;
+const dsTokens: { n: number; at: number } = { n: DS_BURST, at: Date.now() };
+let dsQueue: Promise<void> = Promise.resolve();
+
+function dsRefill(): void {
+  const now = Date.now();
+  const gain = ((now - dsTokens.at) / 1000) * DS_RPS;
+  if (gain > 0) {
+    dsTokens.n = Math.min(DS_BURST, dsTokens.n + gain);
+    dsTokens.at = now;
+  }
+}
+
+/** Ambil giliran + token (serial via antrean FIFO; kritikal hanya sleep, tanpa I/O). */
+async function dsThrottle(): Promise<void> {
+  const run = dsQueue.then(async () => {
+    for (;;) {
+      dsRefill();
+      if (dsTokens.n >= 1) {
+        dsTokens.n -= 1;
+        return;
+      }
+      const waitMs = Math.ceil(((1 - dsTokens.n) / DS_RPS) * 1000) + 15;
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+  });
+  dsQueue = run.catch(() => {}); // kegagalan pemanggil tak boleh memutus rantai
+  return run;
+}
+
+/** fetch ber-throttle + 1 retry saat 429 (backoff 0,5–0,8s). */
+async function dsFetch(url: string): Promise<Response> {
+  await dsThrottle();
+  let res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+  if (res.status === 429) {
+    await new Promise((r) => setTimeout(r, 500 + Math.floor(Math.random() * 300)));
+    await dsThrottle();
+    res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+  }
+  return res;
+}
+
 function cacheKey(chainId: SupportedChainId, token: string): string {
   return `${chainId}:${token.toLowerCase()}`;
 }
 
 export async function fetchTokenPairs(tokenAddress: string): Promise<DexPair[]> {
   const url = `https://api.dexscreener.com/latest/dex/tokens/${tokenAddress}`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+  const res = await dsFetch(url);
   if (!res.ok) throw new Error(`DexScreener error ${res.status}`);
   const data = (await res.json()) as { pairs?: DexPair[] | null };
   return data.pairs ?? [];
@@ -130,7 +177,7 @@ export async function fetchPairByAddress(
   const addr = pairAddress.startsWith('0x') ? pairAddress : `0x${pairAddress}`;
   const url = `https://api.dexscreener.com/latest/dex/pairs/${slug}/${addr}`;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    const res = await dsFetch(url);
     if (!res.ok) return null;
     const data = (await res.json()) as { pair?: DexPair | null; pairs?: DexPair[] | null };
     if (data.pair && data.pair.pairAddress) return data.pair;
