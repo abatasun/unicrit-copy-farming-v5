@@ -22,6 +22,7 @@ import { listNpmTokenIds, loadV3PositionsBatched, listPositions, getPosition, ty
 import { describeSingleSidedSide, formatCompactRange, orientedPriceAtTick, resolvePriceOrientation, uniswapPositionUrl } from "./prices.js";
 import { ensureStableFromEth } from "./swap.js";
 import { dualValueShares, splitInRangeLegs } from "./ticks.js";
+import { ilCardTag } from "../bot/ilCalculator.js";
 import { getTokenBalance, getTokenMeta, humanToFloat, humanToRaw } from "./tokens.js";
 import { parseMinUsdg } from "./usdgGate.js";
 import { copySecBypassMatches, effectiveSecBypassMode } from "./copySecBypass.js";
@@ -605,6 +606,19 @@ export function sideRangePercent(p: OnChainPosition): number {
 function formatSideRange(pct: number): string {
   const sign = pct > 0 ? "+" : "";
   return `${sign}${pct.toFixed(1)}%`;
+}
+
+/**
+ * Baris kalkulator IL pre-open (29/12): potensi rugi eksak dari geometri range,
+ * tampil di kartu OPEN/SKIP copy. Null-safe: ask-side/aneh → tanpa baris.
+ */
+function ilCardLine(sideRangePct: number, widthPercent: number): string | null {
+  try {
+    const tag = ilCardTag(sideRangePct, widthPercent, [50, 70]);
+    return tag ? `IL-skenario  ${escHtml(tag.replace("📉 IL: ", ""))}` : null;
+  } catch {
+    return null;
+  }
 }
 
 function parseTaxPct(raw: unknown): number {
@@ -2602,6 +2616,7 @@ export function formatAnalysis(a: CopyAnalysis, target: string): string {
     `<b>${escHtml(move)}</b>  ·  width ${a.widthPercent.toFixed(1)}%`,
     `<code>${escHtml(a.rangeLine)}</code>`,
     `Deposit ${escHtml(a.depositSymbol)}  ·  ${escHtml(fills)}`,
+    ilCardLine(a.sideRangePct, a.widthPercent),
     "",
     `Target  ${formatUsd(a.positionUsd)}  ·  ${a.targetPct.toFixed(2)}% of ${formatUsd(a.targetPortfolioUsd)}  (wallet+LP)`,
     `Copy    ${formatUsd(a.copyUsd)}  ·  ${formatHumanAmt(a.copyHuman)} ${escHtml(a.depositSymbol)}` +

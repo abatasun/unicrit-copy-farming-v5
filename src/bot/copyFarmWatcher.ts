@@ -31,6 +31,7 @@ import { recommendStrategy } from "../chain/strategyAdvisor.js";
 import { isStableAddr } from "../chain/tokens.js";
 import { logAdvisorShadow, type AdvisorShadowRow } from "./advisorShadowLog.js";
 import { rivalVerdict, convictionScore, ilRiskVerdict, type RivalPool } from "./copyRivalGate.js";
+import { ilCardTag } from "./ilCalculator.js";
 import { darwinWeights, matureLane, rankBatch, type TargetStat } from "./copyBatchRank.js";
 import { sampleKey, parseOffsets, eligibleClose, dueSamples, buildRow } from "./postCloseSampler.js";
 import { fetchTokenPairs, getTokenPriceUsd } from "../price/dexscreener.js";
@@ -344,6 +345,13 @@ async function shadowRivalAndConviction(a: CopyAnalysis): Promise<string> {
     if (il.catchingKnife || il.nearRange) {
       tags.push(`🗡️ ${il.catchingKnife ? "pisau jatuh" : "dekat range"}: ${il.why}`);
       logCopyFarmAnalysis("skipped", a, { note: `shadow-il: ${il.catchingKnife ? "knife" : "near"} (${il.why})` });
+    }
+    // IL-skenario pasca-open (kalkulator geometri, 29/12): proyeksi nilai posisi
+    // pada dump tambahan 10/20/30% — masuk jurnal supaya bisa dijoin dengan PnL.
+    const ilTag = ilCardTag(a.sideRangePct ?? 0, a.widthPercent ?? 0, [10, 20, 30]);
+    if (ilTag) {
+      console.log(`[copyfarm] shadow-ilskenario ${a.key}: ${ilTag}`);
+      logCopyFarmAnalysis("skipped", a, { note: `shadow-ilskenario: ${ilTag}` });
     }
   } catch {
     /* shadow eval tidak boleh mengganggu jalur copy */
