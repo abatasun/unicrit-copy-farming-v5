@@ -1,6 +1,6 @@
 import { Bot, InlineKeyboard, type Context } from "grammy";
 import { getAddress, isAddress, type Address } from "viem";
-import { CHAINS, config } from "../config.js";
+import { CHAINS, config, type DexId } from "../config.js";
 import { getHotWalletAddress } from "../chain/clients.js";
 import {
   COPY_CHAIN,
@@ -27,7 +27,7 @@ import { effectiveSecBypassMode } from "../chain/copySecBypass.js";
 import { feeTpBaseResolved } from "../bot/feeTpPolicy.js";
 import { cutBaseResolved } from "../bot/exitCutPolicy.js";
 import { gateLabel, noCopyReason, shouldSkipCopy } from "../chain/usdgGate.js";
-import { dailyBreak, deadRangeScan, memeOfPair, reentryBlock, reentryCooldownHours, reentryLossThresholdUsd, dailyLossStopUsd, dailyLossStopUsdResolved,
+import { dailyBreak, memeOfPair, reentryBlock, reentryCooldownHours, reentryLossThresholdUsd, dailyLossStopUsd, dailyLossStopUsdResolved,
 } from "../chain/copyRiskGate.js";
 import {
   DEFAULT_COPY_FARM_TARGET,
@@ -37,10 +37,22 @@ import {
   getLedgerEntries,
   listTrackedPositions,
   readCopyFarmLog,
+  recordLedger,
+  markClosed,
   setCopyFarm,
   type CopyFarmLink,
   type CopyFarmState,
 } from "../db/index.js";
+import { closePosition } from "../chain/close.js";
+import {
+  zombieScan,
+  reapCandidates,
+  ZOMBIE_ALERT_H,
+  ZOMBIE_REAP_H,
+  REAPER_MAX_BATCH,
+  type ReaperInput,
+  type ReaperVerdict,
+} from "./zombieReaper.js";
 import { cacheAgeLabel, getCachedPortfolio } from "../db/portfolioCache.js";
 import { gmgnBanRemainingMs, gmgnGateStats } from "../gmgn/cli.js";
 import { GMGN_DEFER_MAX_KEYS, createDeferQueue, decideGmgnDefer } from "./gmgnDefer.js";
@@ -802,38 +814,127 @@ export function startCopyFarmWatcher(bot: Bot): void {
   if (!portfolioTimer) {
     portfolioTimer = setInterval(() => void refreshCopyFarmPortfolios(), 60 * 60 * 1000);
   }
-  // Dead-range alarm (audit 02/11): open ≥ 72 jam dgn fee akumulasi <$1 → alert sekali per posisi.
-  // PURE decision di copyRiskGate.deadRangeScan; env CF_DEAD_RANGE_H=0 mematikan.
+  // Dead-range + Zombie reaper (audit 02/11 → audit 29/12): open ≥ CF_DEAD_RANGE_H
+  // dgn fee akumulasi <$1 = range mati. Tiga tingkat (keputusan murni di
+  // zombieReaper.ts, dites 22 PASS):
+  //   hold     → alarm sekali per posisi (perilaku lama)
+  //   escalate → ≥ CF_ZOMBIE_ALERT_H (default 48h) sejak mati → alarm "siap reap"
+  //   reap     → ≥ CF_ZOMBIE_REAP_H (default 72h) → AUTO-CLOSE via closePosition()
+  //              jalur tpslWatcher (ledger withdrawal+fee_claim, markClosed) —
+  //              membebaskan working capital yang nyangkut (kasus Des: ~$474).
+  // Auto-close hanya jika cf.autoClose aktif; ladder multi-rung TIDAK pernah
+  // di-reap otomatis; batch dibatasi CF_ZOMBIE_MAX_BATCH (default 3/tick);
+  // CF_ZOMBIE_REAP_H=0 = alert-only; CF_DEAD_RANGE_H=0 = semua off.
   const deadHours = Math.max(0, Number(process.env.CF_DEAD_RANGE_H) || 72);
   if (deadHours > 0) {
+    const firstDeadAt = new Map<string, number>();
     const deadAlerted = new Set<string>();
-    const deadTimer: ReturnType<typeof setInterval> = setInterval(() => {
-      try {
-        const now = Date.now();
-        const opens = listTrackedPositions(COPY_CHAIN, "open").map((p) => ({
-          tokenId: p.tokenId,
-          openedAtMs: p.openedAt,
-          feeUsd: getLedgerEntries(COPY_CHAIN, p.tokenId, "fee_claim")
-            .filter((l) => !l.internal)
-            .reduce((a, b) => a + Math.abs(b.usd || 0), 0),
-        }));
-        const dead = deadRangeScan(now, opens, deadHours);
-        for (const d of dead) {
-          if (deadAlerted.has(d.tokenId)) continue;
-          deadAlerted.add(d.tokenId);
-          const ageH = Math.round((now - d.openedAtMs) / 3_600_000);
-          void notify(
-            `🪦 <b>Range mati</b> #${d.tokenId} — open ${ageH} jam, fee akumulasi $${d.feeUsd.toFixed(2)} ` +
-              `(pola audit 02/11: fee&lt;$1 dominan loss besar). Cek /list — pertimbangkan close atau flip.`,
-          );
-          console.log(`[copyfarm] dead-range alert #${d.tokenId} fee=$${d.feeUsd.toFixed(2)}`);
+    const deadEscalated = new Set<string>();
+    const reaperTimer: ReturnType<typeof setInterval> = setInterval(() => {
+      void (async () => {
+        try {
+          const now = Date.now();
+          const tracked = listTrackedPositions(COPY_CHAIN, "open");
+          const opens: ReaperInput[] = tracked.map((p) => {
+            const feeUsd = getLedgerEntries(COPY_CHAIN, p.tokenId, "fee_claim")
+              .filter((l) => !l.internal)
+              .reduce((a, b) => a + Math.abs(b.usd || 0), 0);
+            const ageHours = (now - p.openedAt) / 3_600_000;
+            const isDead = ageHours >= deadHours && feeUsd < 1;
+            if (isDead && !firstDeadAt.has(p.tokenId)) firstDeadAt.set(p.tokenId, now);
+            return {
+              tokenId: p.tokenId,
+              openedAtMs: p.openedAt,
+              feeUsd,
+              ageHours,
+              hoursSinceDead: firstDeadAt.has(p.tokenId)
+                ? (now - firstDeadAt.get(p.tokenId)!) / 3_600_000
+                : 0,
+              ladderId: p.ladderId,
+              protocol: p.protocol,
+              dex: p.dex,
+            };
+          });
+          // Prune state posisi yang sudah tidak open (close manual/flip).
+          const openIds = new Set(tracked.map((p) => p.tokenId));
+          for (const id of [...firstDeadAt.keys()]) if (!openIds.has(id)) firstDeadAt.delete(id);
+          for (const id of [...deadAlerted]) if (!openIds.has(id)) deadAlerted.delete(id);
+          for (const id of [...deadEscalated]) if (!openIds.has(id)) deadEscalated.delete(id);
+
+          const verdicts = zombieScan(now, opens, deadHours);
+          for (const v of verdicts) {
+            if (v.status === "hold" && !deadAlerted.has(v.tokenId)) {
+              deadAlerted.add(v.tokenId);
+              void notify(
+                `🪦 <b>Range mati</b> #${v.tokenId} — open ${Math.round(v.ageHours)} jam, fee akumulasi $${v.feeUsd.toFixed(2)} ` +
+                  `(pola audit 02/11: fee&lt;$1 dominan loss besar). Cek /list — pertimbangkan close atau flip.`,
+              );
+              console.log(`[copyfarm] dead-range alert #${v.tokenId} fee=$${v.feeUsd.toFixed(2)}`);
+            } else if (v.status === "escalate" && !deadEscalated.has(v.tokenId)) {
+              deadEscalated.add(v.tokenId);
+              void notify(
+                `⏳ <b>Zombie</b> #${v.tokenId} — mati ${Math.round(v.ageHours)} jam, fee $${v.feeUsd.toFixed(2)}. ` +
+                  `Auto-close dalam ${ZOMBIE_REAP_H - Math.max(0, Number(process.env.CF_ZOMBIE_ALERT_H) || 48)} jam ` +
+                  `(CF_ZOMBIE_REAP_H). Close manual lebih cepat via /list.`,
+              );
+              console.log(`[copyfarm] zombie escalate #${v.tokenId} fee=$${v.feeUsd.toFixed(2)}`);
+            }
+          }
+
+          // REAP — auto-close zombie (kecuali ladder). cf.autoClose=false → alert-only.
+          const cands = getCopyFarm().autoClose ? reapCandidates(verdicts) : [];
+          for (const v of cands) {
+            try {
+              console.log(`[copyfarm] reaping zombie #${v.tokenId} age=${Math.round(v.ageHours)}h fee=$${v.feeUsd.toFixed(2)}`);
+              const r = await closePosition(
+                COPY_CHAIN,
+                BigInt(v.tokenId),
+                v.protocol,
+                v.dex as DexId,
+              );
+              recordLedger({
+                chainId: COPY_CHAIN,
+                tokenId: v.tokenId,
+                kind: "withdrawal",
+                usd: r.withdrawalUsd - r.feesPortionUsd,
+                amountHuman: r.amount0Human + r.amount1Human,
+                txHash: r.hash,
+              });
+              if (r.feesPortionUsd > 0) {
+                recordLedger({
+                  chainId: COPY_CHAIN,
+                  tokenId: v.tokenId,
+                  kind: "fee_claim",
+                  usd: r.feesPortionUsd,
+                  txHash: r.hash,
+                });
+              }
+              markClosed(COPY_CHAIN, v.tokenId);
+              void notify(
+                `♻️ <b>Reaper closed zombie</b> #${v.tokenId} — open ${Math.round(v.ageHours)} jam, fee $${v.feeUsd.toFixed(2)}\n` +
+                  `~$${r.withdrawalUsd.toFixed(2)} kembali ke wallet\n` +
+                  `tx: ${r.txLink}`,
+              );
+              console.log(`[copyfarm] reaped #${v.tokenId} wd=$${r.withdrawalUsd.toFixed(2)}`);
+            } catch (e) {
+              const msg = e instanceof Error ? e.message : String(e);
+              console.error(`[copyfarm] reap failed #${v.tokenId}`, msg.slice(0, 200));
+              void notify(`❌ Reaper gagal close #${v.tokenId}: ${msg.slice(0, 200)}`);
+            }
+          }
+          if (cands.length > 0) {
+            console.log(`[copyfarm] reaper batch done: ${cands.length} (max ${REAPER_MAX_BATCH}/tick, alert ${ZOMBIE_ALERT_H}h, reap ${ZOMBIE_REAP_H}h)`);
+          }
+        } catch (e) {
+          console.warn("[copyfarm] dead-range/reaper scan", e instanceof Error ? e.message : e);
         }
-      } catch (e) {
-        console.warn("[copyfarm] dead-range scan", e instanceof Error ? e.message : e);
-      }
+      })();
     }, 30 * 60 * 1000);
-    void deadTimer; // jalan selama proses hidup; dihentikan otomatis saat container stop
-    console.log(`[copyfarm] dead-range alarm ON (open ≥ ${deadHours}h & fee <$1, cek 30m)`);
+    void reaperTimer; // jalan selama proses hidup; dihentikan otomatis saat container stop
+    console.log(
+      `[copyfarm] dead-range alarm ON (open ≥ ${deadHours}h & fee <$1, cek 30m) + zombie reaper ` +
+        `(escalate ${ZOMBIE_ALERT_H}h, reap ${ZOMBIE_REAP_H}h batch ${REAPER_MAX_BATCH}, cf.autoClose=${getCopyFarm().autoClose})`,
+    );
   }
 }
 
