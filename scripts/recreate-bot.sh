@@ -40,3 +40,19 @@ else
 fi
 sleep 25
 show_state
+
+# [2] backup kode ke GitHub (abaikan jika bukan repo git / tidak ada remote / tidak ada perubahan)
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git remote get-url origin >/dev/null 2>&1; then
+  if ! git diff --quiet HEAD 2>/dev/null || [ -n "$(git ls-files --others --exclude-standard | head -1)" ]; then
+    git add -A
+    if git commit -q -m "Auto-backup: pasca-deploy $(date '+%Y-%m-%d %H:%M')" 2>/dev/null; then
+      if git push -q origin HEAD 2>/dev/null; then
+        echo "[backup] pushed → $(git rev-parse --short HEAD)"
+      else
+        echo "[backup] commit lokal OK, push GAGAL (cek kredensial/jaringan)"
+      fi
+    fi
+  else
+    echo "[backup] tidak ada perubahan sejak commit terakhir"
+  fi
+fi
