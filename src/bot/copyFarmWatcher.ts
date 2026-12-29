@@ -30,7 +30,7 @@ import { gateLabel, noCopyReason, shouldSkipCopy } from "../chain/usdgGate.js";
 import { recommendStrategy } from "../chain/strategyAdvisor.js";
 import { isStableAddr } from "../chain/tokens.js";
 import { logAdvisorShadow, type AdvisorShadowRow } from "./advisorShadowLog.js";
-import { rivalVerdict, convictionScore, type RivalPool } from "./copyRivalGate.js";
+import { rivalVerdict, convictionScore, ilRiskVerdict, type RivalPool } from "./copyRivalGate.js";
 import { darwinWeights, matureLane, rankBatch, type TargetStat } from "./copyBatchRank.js";
 import { sampleKey, parseOffsets, eligibleClose, dueSamples, buildRow } from "./postCloseSampler.js";
 import { fetchTokenPairs, getTokenPriceUsd } from "../price/dexscreener.js";
@@ -331,10 +331,19 @@ async function shadowRivalAndConviction(a: CopyAnalysis): Promise<string> {
       securityOk: a.security?.ok !== false,
       feeTvl24hPct: gm?.feeTvl24hPct ?? null,
       liquidityUsd: candLiq,
+      tokenAgeHours: gm?.tokenAgeHours ?? null,
+      volume24hUsd: gm?.volume24hUsd ?? null,
     });
     if (cv.belowFloor) {
       tags.push(`🧮 conviction ${cv.score}/100 di bawah floor (${cv.why})`);
       logCopyFarmAnalysis("skipped", a, { note: `shadow-conviction: ${cv.score}/100 (${cv.why})` });
+    }
+    // Anti-IL (studi 29/12: loss besar = harga sudah menembus range saat entry):
+    // tag pisau jatuh / dekat-jurang di kartu + jurnal — SHADOW, tanpa blokir.
+    const il = ilRiskVerdict({ sideRangePct: a.sideRangePct ?? null, rangeFill: null });
+    if (il.catchingKnife || il.nearRange) {
+      tags.push(`🗡️ ${il.catchingKnife ? "pisau jatuh" : "dekat range"}: ${il.why}`);
+      logCopyFarmAnalysis("skipped", a, { note: `shadow-il: ${il.catchingKnife ? "knife" : "near"} (${il.why})` });
     }
   } catch {
     /* shadow eval tidak boleh mengganggu jalur copy */
@@ -717,6 +726,8 @@ async function handleNewOpens(opened: CopyAnalysis[]): Promise<void> {
         securityOk: a.security?.ok !== false,
         feeTvl24hPct: a.gmgn?.feeTvl24hPct ?? null,
         liquidityUsd: a.gmgn?.liquidityUsd ?? null,
+        tokenAgeHours: a.gmgn?.tokenAgeHours ?? null,
+        volume24hUsd: a.gmgn?.volume24hUsd ?? null,
       }).score,
       darwinWeight: wOf(a.target),
     })),

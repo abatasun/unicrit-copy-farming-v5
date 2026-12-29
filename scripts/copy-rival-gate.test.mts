@@ -2,7 +2,7 @@
  * Test copyRivalGate — jalankan: ./node_modules/.bin/tsx scripts/copy-rival-gate.test.mts
  * Murni (tanpa I/O): verdict rival + skor conviction diuji langsung.
  */
-import { rivalVerdict, convictionScore, type RivalPool } from "../src/bot/copyRivalGate.js";
+import { rivalVerdict, convictionScore, ilRiskVerdict, type RivalPool } from "../src/bot/copyRivalGate.js";
 
 let pass = 0;
 let fail = 0;
@@ -97,6 +97,32 @@ check("floor 70 → 55 below", c5.score === 55 && c5.belowFloor === true);
 // 15. Skor selalu terkunci 0..100
 const c6 = convictionScore({ candidatesInCycle: 1, securityOk: false, feeTvl24hPct: 0, liquidityUsd: 1 });
 check("skor min ≥ 0", c6.score >= 0);
+
+// ── Studi entry 29/12 (851 siklus): umur token + vol24h ──
+// 16. Umur 24–168h +10, vol ≥200k +10 (studi WR 48-52% / 41%)
+const e1 = convictionScore({ candidatesInCycle: 2, securityOk: true, feeTvl24hPct: null, liquidityUsd: null, tokenAgeHours: 72, volume24hUsd: 500_000 });
+check("umur 3d + vol besar → +20", e1.score === 90, `${e1.score} (${e1.why})`);
+// 17. Umur >30 hari -15, vol <50k -10 (studi WR 27% / 18%)
+const e2 = convictionScore({ candidatesInCycle: 2, securityOk: true, feeTvl24hPct: null, liquidityUsd: null, tokenAgeHours: 1000, volume24hUsd: 20_000 });
+check("umur >30d + vol kecil → -25 (45)", e2.score === 45, `${e2.score} (${e2.why})`);
+// 18. Field baru null → skor unchanged (kompatibel test lama)
+const e3 = convictionScore({ candidatesInCycle: 2, securityOk: true, feeTvl24hPct: null, liquidityUsd: null, tokenAgeHours: null, volume24hUsd: null });
+check("field baru null → 70 (no-op)", e3.score === 70, `${e3.score}`);
+// 19. Posisi lemah + umur tua → pasti below floor
+const e4 = convictionScore({ candidatesInCycle: 1, securityOk: true, feeTvl24hPct: 0.1, liquidityUsd: 10_000, tokenAgeHours: 1000, volume24hUsd: 10_000 });
+check("lemah + tua → below floor", e4.belowFloor === true, `${e4.score} (${e4.why})`);
+
+// ── ilRiskVerdict (anti-IL, studi: loss besar = range tertembus cepat) ──
+const i1 = ilRiskVerdict({ sideRangePct: -8, rangeFill: null });
+check("dump -8% → pisau jatuh", i1.catchingKnife === true && i1.nearRange === false, JSON.stringify(i1));
+const i2 = ilRiskVerdict({ sideRangePct: null, rangeFill: "filled-through" });
+check("filled-through → pisau jatuh", i2.catchingKnife === true, JSON.stringify(i2));
+const i3 = ilRiskVerdict({ sideRangePct: -3, rangeFill: null });
+check("dump -3% → near range", i3.catchingKnife === false && i3.nearRange === true, JSON.stringify(i3));
+const i4 = ilRiskVerdict({ sideRangePct: 12, rangeFill: "unfilled" });
+check("harga di atas range → bersih", i4.catchingKnife === false && i4.nearRange === false, JSON.stringify(i4));
+const i5 = ilRiskVerdict({ sideRangePct: null, rangeFill: null });
+check("data null → bersih (no-op)", i5.catchingKnife === false && i5.nearRange === false, JSON.stringify(i5));
 
 console.log(`\n${pass} PASS, ${fail} FAIL`);
 process.exit(fail > 0 ? 1 : 0);
