@@ -32,7 +32,10 @@ import { isStableAddr } from "../chain/tokens.js";
 import { logAdvisorShadow, type AdvisorShadowRow } from "./advisorShadowLog.js";
 import { rivalVerdict, convictionScore, type RivalPool } from "./copyRivalGate.js";
 import { darwinWeights, matureLane, rankBatch, type TargetStat } from "./copyBatchRank.js";
-import { fetchTokenPairs } from "../price/dexscreener.js";
+import { sampleKey, parseOffsets, eligibleClose, dueSamples, buildRow } from "./postCloseSampler.js";
+import { fetchTokenPairs, getTokenPriceUsd } from "../price/dexscreener.js";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { dailyBreak, memeOfPair, reentryBlock, reentryCooldownHours, reentryLossThresholdUsd, dailyLossStopUsd, dailyLossStopUsdResolved,
 } from "../chain/copyRiskGate.js";
 import {
@@ -966,6 +969,84 @@ async function handleCloses(closed: Awaited<ReturnType<typeof pollCopyFarm>>["cl
   }
 }
 
+// ─── Post-close price sampler (basis OOS trailing TP, 29/12) ───
+const POST_CLOSE_FILE = path.join(process.cwd(), "data", "post_close_price.jsonl");
+const postCloseSampled = new Set<string>();
+let postCloseLoaded = false;
+let postCloseRunning = false;
+
+function loadPostCloseSampled(): void {
+  if (postCloseLoaded) return;
+  postCloseLoaded = true;
+  try {
+    if (!fs.existsSync(POST_CLOSE_FILE)) return;
+    for (const line of fs.readFileSync(POST_CLOSE_FILE, "utf8").split("\n")) {
+      try {
+        const row = JSON.parse(line) as { closeTs?: number; offsetMin?: number };
+        if (typeof row.closeTs === "number" && typeof row.offsetMin === "number") {
+          postCloseSampled.add(sampleKey(row.closeTs, row.offsetMin));
+        }
+      } catch {
+        /* skip baris rusak */
+      }
+    }
+  } catch {
+    /* fail-open */
+  }
+}
+
+/**
+ * Sampler harga pasca-close — SHADOW: fetch harga DexScreener token yang
+ * barusan di-close pada offset +2m/+15m/+1h/+4h/+24h (env CF_POST_CLOSE_OFFSETS),
+ * append ke data/post_close_price.jsonl. Basis OOS untuk evaluasi trailing TP
+ * nanti. Best-effort: tidak pernah throw, cap 3 fetch/tick, lookback 72h,
+ * price null tetap dicatat (gap terlihat, tidak retry tanpa akhir).
+ */
+async function runPostCloseSampler(): Promise<void> {
+  if (postCloseRunning) return;
+  postCloseRunning = true;
+  try {
+    loadPostCloseSampled();
+    const now = Date.now();
+    const offsets = parseOffsets(process.env.CF_POST_CLOSE_OFFSETS);
+    const events = readCopyFarmLog(600).filter((ev) => ev.kind === "closed");
+    let budget = 3;
+    const newRows: string[] = [];
+    for (const ev of events) {
+      if (budget <= 0) break;
+      if (!eligibleClose(ev, now, 72)) continue;
+      const ca = ev.gmgn?.address;
+      if (!ca) continue;
+      const due = dueSamples(ev.ts, now, offsets, postCloseSampled);
+      for (const d of due) {
+        if (budget <= 0) break;
+        budget -= 1;
+        postCloseSampled.add(d.key);
+        let price: number | null = null;
+        try {
+          price = await getTokenPriceUsd(COPY_CHAIN, ca.toLowerCase() as Address);
+        } catch {
+          price = null;
+        }
+        newRows.push(JSON.stringify(buildRow(ev, d.offsetMin, price, Date.now())));
+      }
+    }
+    if (newRows.length > 0) {
+      try {
+        fs.mkdirSync(path.dirname(POST_CLOSE_FILE), { recursive: true });
+        fs.appendFileSync(POST_CLOSE_FILE, newRows.join("\n") + "\n");
+        console.log(`[copyfarm] post-close samples +${newRows.length}`);
+      } catch (e) {
+        console.warn("[copyfarm] post-close write failed", e instanceof Error ? e.message : e);
+      }
+    }
+  } catch (e) {
+    console.warn("[copyfarm] post-close sampler", e instanceof Error ? e.message : e);
+  } finally {
+    postCloseRunning = false;
+  }
+}
+
 async function tick(): Promise<void> {
   if (running) return;
   running = true;
@@ -975,6 +1056,7 @@ async function tick(): Promise<void> {
     // Exit first — never let slow auto-mints delay following the target's close.
     await handleCloses(closed);
     await handleNewOpens(opened);
+    void runPostCloseSampler();
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.warn("[copyfarm] tick", msg);
