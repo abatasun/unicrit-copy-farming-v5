@@ -124,7 +124,9 @@ export function decideManualBidAskAuto(input: BidAskAutoInput): BidAskAutoDecisi
     reasons.push(`TVL ${fmtUsd(tvl)} < ${fmtUsd(AUTO_BIDASK_LIMITS.minTvlUsd)}`);
   }
   if (vol < AUTO_BIDASK_LIMITS.minVolume24hUsd) {
-    reasons.push(`vol 24j ${fmtUsd(vol)} < ${fmtUsd(AUTO_BIDASK_LIMITS.minVolume24hUsd)} atau tidak tersedia`);
+    reasons.push(
+      `vol 24j pool ${fmtUsd(vol)} < ${fmtUsd(AUTO_BIDASK_LIMITS.minVolume24hUsd)} atau tidak tersedia`,
+    );
   } else if (tvl > 0 && vol / tvl < AUTO_BIDASK_LIMITS.minVolumeToTvl) {
     reasons.push(`vol/TVL ${(vol / tvl).toFixed(2)}x < ${AUTO_BIDASK_LIMITS.minVolumeToTvl.toFixed(2)}x`);
   }

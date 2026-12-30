@@ -108,7 +108,7 @@ ok(thin.reason.split(";").length <= 4, "alasan tidak bertele-tele");
 
 const missingVol = recommendStrategy({ ...healthy, volume24hUsd: null });
 ok(missingVol.key === "bidask-ladder", "volume hilang → konservatif Ladder");
-ok(missingVol.reason.includes("vol24j tidak tersedia"), "alasan volume hilang");
+ok(missingVol.reason.includes("vol24j pool tidak tersedia"), "alasan volume hilang (label pool-scope)");
 
 const missingDir = recommendStrategy({ ...healthy, priceChange: null, txns: null });
 ok(missingDir.key === "bidask-ladder" && missingDir.direction === "unknown", "arah hilang → default OOR Ladder");

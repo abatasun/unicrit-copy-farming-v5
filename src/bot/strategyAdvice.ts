@@ -2,7 +2,8 @@ import type { Address } from 'viem';
 import type { SupportedChainId } from '../config.js';
 import type { ListedPool } from '../chain/pools.js';
 import { isStableAddr } from '../chain/tokens.js';
-import { fetchPairByAddress, type DexPair } from '../price/dexscreener.js';
+import { fetchPairByAddress, fetchTokenPairs, type DexPair } from '../price/dexscreener.js';
+import { AUTO_BIDASK_LIMITS } from '../chain/bidAskAuto.js';
 import { recommendStrategy, type StrategyAdvice } from '../chain/strategyAdvisor.js';
 import { logAdvisorShadow, type AdvisorShadowRow } from './advisorShadowLog.js';
 
@@ -53,6 +54,23 @@ export async function adviseForPool(
     typeof pair?.volume?.h24 === 'number' && Number.isFinite(pair.volume.h24)
       ? pair.volume.h24
       : null;
+  // Opsi b (2026-12-30): vol 24j TOKEN (semua pool) sebagai konteks label — display-only.
+  // Hanya fetch bila vol pool di bawah ambang Split (situasi yang menimbulkan miskomunikasi);
+  // token non-meme (core) tidak perlu konteks. Fail-open: gagal → null, paren tak tampil.
+  let tokenVolume24hUsd: number | null = null;
+  try {
+    const belowSplitVol = volume24hUsd == null || volume24hUsd < AUTO_BIDASK_LIMITS.minVolume24hUsd;
+    if (belowSplitVol) {
+      const { isCoreToken } = await import('../chain/swap.js');
+      const memeCa = (pool as { tokenCa?: Address }).tokenCa;
+      if (memeCa && !isCoreToken(chainId, memeCa)) {
+        const pairs = await fetchTokenPairs(memeCa);
+        tokenVolume24hUsd = pairs.reduce((acc, p) => acc + (p.volume?.h24 ?? 0), 0) || null;
+      }
+    }
+  } catch {
+    tokenVolume24hUsd = null; // fail-open — konteks opsional
+  }
   const c0 = String(pool.poolKey?.currency0 ?? pool.token0 ?? '').toLowerCase();
   const c1 = String(pool.poolKey?.currency1 ?? pool.token1 ?? '').toLowerCase();
   const poolHasNative = pool.protocol === 'v4' && (c0 === ZERO || c1 === ZERO);
@@ -62,6 +80,7 @@ export async function adviseForPool(
     fee: pool.fee ?? 0,
     tvlUsd: pool.tvlUsd,
     volume24hUsd,
+    tokenVolume24hUsd,
     priceChange: pair?.priceChange ?? null,
     txns: pair?.txns ?? null,
     depositIsStable: isStableAddr(chainId, depositToken),
@@ -89,6 +108,7 @@ export async function adviseForPool(
       fee: pool.fee ?? null,
       tvlUsd: pool.tvlUsd ?? null,
       volume24hUsd,
+      tokenVolume24hUsd,
       priceChange: pair?.priceChange ?? null,
       buyRatio1h: h1Total > 0 ? (h1Buys ?? 0) / h1Total : null,
       depositIsStable: isStableAddr(chainId, depositToken),

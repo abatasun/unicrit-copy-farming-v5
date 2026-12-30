@@ -39,6 +39,9 @@ export type StrategyAdvisorInput = {
   fee: number;
   tvlUsd?: number | null;
   volume24hUsd?: number | null;
+  /** 24h volume of the MEME TOKEN across ALL its pools (konteks, display-only —
+   *  gate keputusan TETAP pakai vol pool). null/tidak ada → paren tidak tampil. */
+  tokenVolume24hUsd?: number | null;
   priceChange?: {
     m5?: number | null;
     h1?: number | null;
@@ -265,10 +268,15 @@ export function recommendStrategy(input: StrategyAdvisorInput): StrategyAdvice {
       issues.push(`TVL ${fmtUsd(tvl)} < ${fmtUsd(AUTO_BIDASK_LIMITS.minTvlUsd)}`);
     }
     if (vol == null || vol < AUTO_BIDASK_LIMITS.minVolume24hUsd) {
+      const volTok = input.tokenVolume24hUsd;
+      const tokCtx =
+        volTok != null && volTok > 0 && vol != null && volTok > vol * 2
+          ? ` (vol token di semua pool ${fmtUsd(volTok)})`
+          : '';
       issues.push(
         vol == null
-          ? 'vol24j tidak tersedia'
-          : `vol24j ${fmtUsd(vol)} < ${fmtUsd(AUTO_BIDASK_LIMITS.minVolume24hUsd)}`,
+          ? 'vol24j pool tidak tersedia'
+          : `vol24j pool ${fmtUsd(vol)}${tokCtx} < ${fmtUsd(AUTO_BIDASK_LIMITS.minVolume24hUsd)}`,
       );
     } else if (tvl > 0 && vol / tvl < AUTO_BIDASK_LIMITS.minVolumeToTvl) {
       issues.push(`vol/TVL ${(vol / tvl).toFixed(2)}x < ${AUTO_BIDASK_LIMITS.minVolumeToTvl.toFixed(2)}x`);

@@ -29,6 +29,8 @@ export type AdvisorShadowRow = {
   fee: number | null;
   tvlUsd: number | null;
   volume24hUsd: number | null;
+  /** vol 24j token (semua pool) — konteks label, display-only */
+  tokenVolume24hUsd?: number | null;
   priceChange: { h1?: number | null; h6?: number | null; h24?: number | null } | null;
   buyRatio1h: number | null;
   depositIsStable: boolean;
