@@ -69,16 +69,27 @@ async function dsThrottle(): Promise<void> {
   return run;
 }
 
-/** fetch ber-throttle + 1 retry saat 429 (backoff 0,5–0,8s). */
+/** fetch ber-throttle + retry 429/network (maks 3 percobaan, backoff 0,5–1,2s). */
 async function dsFetch(url: string): Promise<Response> {
   await dsThrottle();
-  let res = await fetch(url, { signal: AbortSignal.timeout(4000) });
-  if (res.status === 429) {
-    await new Promise((r) => setTimeout(r, 500 + Math.floor(Math.random() * 300)));
-    await dsThrottle();
-    res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+      if (res.status !== 429 || attempt === 3) return res;
+      await new Promise((r) =>
+        setTimeout(r, 500 + Math.floor(Math.random() * 300) + attempt * 250),
+      );
+    } catch (e) {
+      // FIX 30/12: network error / timeout ("fetch failed") dulu TIDAK di-retry —
+      // paste CA saat 429-storm → null → bot salah simpul "tidak ada pool".
+      lastErr = e;
+      if (attempt === 3) throw e;
+      await new Promise((r) => setTimeout(r, 800 + Math.floor(Math.random() * 400)));
+    }
+    await dsThrottle(); // ambil token baru utk percobaan berikutnya
   }
-  return res;
+  throw lastErr ?? new Error('dsFetch exhausted');
 }
 
 function cacheKey(chainId: SupportedChainId, token: string): string {

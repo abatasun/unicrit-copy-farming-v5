@@ -24,6 +24,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { gmgnJson } from '../gmgn/cli.js';
 
 const KRYSTAL_URL =
   'https://api.krystal.app/all/v2/lp_explorer/top_pools?chainId=4663&sortBy=apr&orderBy=desc&limit=100';
@@ -141,6 +142,122 @@ export function triage(r: AntiLvrRow): AntiLvrRow {
 
 function todayWib(): string {
   return new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Baris info Anti-LVR utk kartu preview mint manual (WARNING-ONLY, 30/12/2026).
+ * Tidak menahan eksekusi — murni tampilkan verdict snapshot harian terakhir.
+ * Lookup pakai poolAddress: v3 (address 40-hex) ATAU v4 (poolId 66-hex) — Krystal
+ * menyimpan keduanya di field `pool` yang sama, ListedPool.poolAddress juga sama.
+ * Fail-open total: chain ≠ 4663, file absen/stale > 48h, error baca → null (tanpa baris).
+ */
+export function antiLvrPreviewLine(
+  chainId: number,
+  poolAddress: string,
+  dir = path.join(process.cwd(), 'data', 'lp-antilvr'),
+): string | null {
+  if (chainId !== 4663) return null;
+  const addr = String(poolAddress ?? '').toLowerCase();
+  if (!addr) return null;
+  try {
+    const files = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('.json'))
+      .sort();
+    const last = files[files.length - 1];
+    if (!last) return null;
+    const day = last.slice(0, 10);
+    const ageMs = Date.now() - (Date.parse(`${day}T00:00:00+07:00`) || 0);
+    if (!Number.isFinite(ageMs) || ageMs > 48 * 3_600_000) return null; // snapshot stale
+    const j = JSON.parse(fs.readFileSync(path.join(dir, last), 'utf8'));
+    const row = (j?.rows ?? []).find(
+      (r: any) => String(r?.pool ?? '').toLowerCase() === addr,
+    );
+    if (!row) return null; // pool di luar top-100 Krystal → tanpa baris (bukan verdict lolos)
+    const bucket = String(row.bucket ?? 'X');
+    const icon = bucket === 'C' ? '🛡️' : bucket === 'B' ? '⚠️' : '⛔';
+    const ratio =
+      row.ratioF1 != null
+        ? `${Number(row.ratioF1).toFixed(1)}x BE`
+        : 'ratio n/a';
+    const sigma = row.sigmaPct != null ? ` · σ${Number(row.sigmaPct).toFixed(0)}%` : '';
+    const dd = row.dd24 != null ? ` · dd24 ${Number(row.dd24).toFixed(1)}%` : '';
+    return `${icon} LVR ${bucket}: ${ratio}${sigma}${dd} · info snapshot ${day}, bukan blokir`;
+  } catch {
+    return null; // fail-open
+  }
+}
+
+// ── Tier-2 (30/12): aproksimasi utk pool DI LUAR top-100 Krystal ──
+// Validasi 30/12 (n kecil, lihat jurnal): σ gmgn m15 ≈ 1,6x σ Krystal pada pool
+// meme/stable (arah konservatif); INVALID utk pair dua-duanya core (kline token ≠
+// vol pair) → tier-2 hanya jalan bila meme non-core. Tanpa data fee pool → tanpa
+// bucket; yang ditampilkan cuma BE floor: "fee harus > X %/hari utk nutup LVR".
+
+const CORE_MEME_SYMBOLS = new Set([
+  'WETH', 'WBNB', 'ETH', 'BNB', 'USDC', 'USDG', 'USDT', 'DAI',
+]);
+
+/** σ harian % dari closes 15m (sample stdev log-return × √96 × 100). null bila < 30 bar. */
+export function sigmaDayPctFromCloses(closes: number[]): number | null {
+  const pos = closes.filter((c) => Number.isFinite(c) && c > 0);
+  if (pos.length < 30) return null;
+  const rets: number[] = [];
+  for (let i = 1; i < pos.length; i++) rets.push(Math.log(pos[i]! / pos[i - 1]!));
+  if (rets.length < 29) return null;
+  const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
+  const variance = rets.reduce((a, r) => a + (r - mean) ** 2, 0) / (rets.length - 1);
+  return Math.sqrt(variance) * Math.sqrt(96) * 100;
+}
+
+/**
+ * Versi async: Tier-1 lookup Krystal (sama dgn antiLvrPreviewLine); bila pool tak
+ * ada di top-100 → Tier-2 aproks BE dari kline gmgn 15m 24j (meme non-core saja).
+ * Tier-2 = INFO kasar (label "≈", tanpa bucket) — bukan verdict resmi triage.
+ * Fail-open total: error gmgn/rate-limit → null.
+ */
+export async function antiLvrPreviewLine2(
+  chainId: number,
+  poolAddress: string,
+  opts: {
+    memeAddr?: string | null;
+    memeSymbol?: string | null;
+    dir?: string;
+    klineFn?: typeof gmgnJson;
+  } = {},
+): Promise<string | null> {
+  const t1 = antiLvrPreviewLine(chainId, poolAddress, opts.dir);
+  if (t1) return t1;
+  if (chainId !== 4663) return null;
+  const memeAddr = String(opts.memeAddr ?? '').toLowerCase();
+  const memeSymbol = String(opts.memeSymbol ?? '').toUpperCase();
+  if (!memeAddr || !memeSymbol) return null;
+  if (CORE_MEME_SYMBOLS.has(memeSymbol)) return null; // kline token ≠ vol pair
+  try {
+    const klineFn = opts.klineFn ?? gmgnJson;
+    const now = Math.floor(Date.now() / 1000);
+    const resp = await klineFn<any>(
+      [
+        'market', 'kline',
+        '--chain', 'robinhood',
+        '--address', memeAddr,
+        '--resolution', '15m',
+        '--from', String(now - 24 * 3600),
+        '--to', String(now),
+        '--raw',
+      ],
+      { timeoutMs: 20_000, cacheMs: 600_000 },
+    );
+    const bars = (resp?.list ?? []) as { close?: string }[];
+    const closes = bars.map((b) => parseFloat(String(b?.close ?? '')));
+    const sigma = sigmaDayPctFromCloses(closes);
+    if (sigma == null) return null;
+    const be = (sigma / 100) ** 2 / 8 * 100; // %/hari, sama dgn BE F=1 tier-1
+    const beStr = be >= 0.1 ? be.toFixed(1) : be.toFixed(2);
+    return `ℹ️ LVR≈: BE ~${beStr}%/hari (σ≈${sigma.toFixed(0)}% · gmgn 15m 24j, pool di luar top-100) · bukan blokir`;
+  } catch {
+    return null; // fail-open (rate limit / CLI / parse)
+  }
 }
 
 /** Baca kunci pool C-kuat dari file harian terakhir yang ADA (utk dedupe alert). */

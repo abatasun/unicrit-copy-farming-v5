@@ -188,12 +188,36 @@ export async function loadPool(
   poolAddress: Address,
 ): Promise<PoolInfo> {
   const client = getPublicClient(chainId);
+  // FIX 30/12: slot0 Aero (7 static fields) gagal di viem strict decode
+  // ("Position 223 is out of bounds (0 < position < 192)") → decode MANUAL dari
+  // raw eth_call. Pool v3 standar tetap lewat readContract biasa.
+  const readSlot0 = async (): Promise<{ sqrt: bigint; tick: number }> => {
+    try {
+      const s0 = await client.readContract({
+        address: poolAddress,
+        abi: poolAbi,
+        functionName: 'slot0',
+      });
+      return { sqrt: s0[0] as bigint, tick: Number(s0[1]) };
+    } catch {
+      const data = await client.request({
+        method: 'eth_call',
+        params: [{ to: poolAddress, data: '0x3850c7bd' }, 'latest'], // slot0()
+      } as any);
+      const hex = String(data ?? '0x').slice(2);
+      if (hex.length < 128) throw new Error(`slot0 raw too short (${hex.length})`);
+      const word0 = BigInt(`0x${hex.slice(0, 64)}`);
+      const word1 = BigInt(`0x${hex.slice(64, 128)}`);
+      const tickSigned = word1 >= 1n << 255n ? word1 - (1n << 256n) : word1;
+      return { sqrt: word0, tick: Number(tickSigned) };
+    }
+  };
   const [token0Addr, token1Addr, fee, tickSpacing, slot0, liquidity] = await Promise.all([
     client.readContract({ address: poolAddress, abi: poolAbi, functionName: 'token0' }),
     client.readContract({ address: poolAddress, abi: poolAbi, functionName: 'token1' }),
     client.readContract({ address: poolAddress, abi: poolAbi, functionName: 'fee' }),
     client.readContract({ address: poolAddress, abi: poolAbi, functionName: 'tickSpacing' }),
-    client.readContract({ address: poolAddress, abi: poolAbi, functionName: 'slot0' }),
+    readSlot0(),
     client.readContract({ address: poolAddress, abi: poolAbi, functionName: 'liquidity' }),
   ]);
 
@@ -208,8 +232,8 @@ export async function loadPool(
     token1,
     fee: Number(fee),
     tickSpacing: Number(tickSpacing),
-    sqrtPriceX96: slot0[0] as bigint,
-    tick: Number(slot0[1]),
+    sqrtPriceX96: slot0.sqrt,
+    tick: slot0.tick,
     liquidity: liquidity as bigint,
     baseSymbol: token0.symbol,
     quoteSymbol: token1.symbol,
@@ -259,7 +283,12 @@ export async function resolveListedPoolFromPaste(
     // (avoids RPC on every token-CA paste). Still allow pure on-chain fallback
     // when DexScreener is down but factory has the pool — skip for speed.
     const ds = await fetchPairByAddress(chainId, text).catch(() => null);
-    if (!ds) return null;
+    if (!ds) {
+      // FIX 30/12: DS outage (429-storm/fetch failed) jangan bunuh resolve targeted-pool —
+      // probe on-chain langsung: bukan pool v3-like → loadPool throw → null (perilaku lama
+      // utk token CA biasa tetap utuh). Pool terbaca via RPC walau DS mati.
+      return resolveV3PoolFromAddress(chainId, text as Address);
+    }
     const labels = (ds.labels ?? []).map((l) => l.toLowerCase());
     if (labels.includes('v4') || labels.includes('v2')) return null;
     if ((ds.pairAddress?.length ?? 0) > 42) return null;

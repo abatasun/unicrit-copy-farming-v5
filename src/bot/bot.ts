@@ -75,6 +75,7 @@ import {
   type ListedPool,
 } from '../chain/pools.js';
 import { describeMintPreview, mintSingleSided } from '../chain/mint.js';
+import { antiLvrPreviewLine2 } from './lpAntiLvrGate.js';
 import { adviseForPool } from './strategyAdvice.js';
 import { alignRangeWithAutoMode, resolveAdviceTarget } from '../chain/strategyAdvisor.js';
 import { formatPositionLine, listPositions, listPositionsFast } from '../chain/positions.js';
@@ -466,6 +467,13 @@ async function buildMintConfirmMessage(
       ? `$${(pool.tvlUsd / 1000).toFixed(1)}k`
       : `$${pool.tvlUsd.toFixed(0)}`;
   const dep = s.depositSymbol ?? 'token';
+  // Baris info Anti-LVR (warning-only, 30/12): Tier-1 Krystal snapshot harian;
+  // pool di luar top-100 → Tier-2 aproks BE dari kline gmgn (meme non-core saja).
+  // Fail-open — error → tanpa baris; TIDAK mengubah alur/keyboard konfirmasi.
+  const lvrLine = await antiLvrPreviewLine2(s.chainId, pool.poolAddress, {
+    memeAddr: s.tokenCa,
+    memeSymbol: pool.pair?.baseToken?.symbol,
+  });
   const now = new Date().toISOString().slice(11, 19); // HH:MM:SS UTC
   const text =
     `Confirm mint · ${CHAINS[s.chainId].name} · ${ver}\n` +
@@ -473,6 +481,7 @@ async function buildMintConfirmMessage(
     `width ${s.widthPercent}% · size ${formatSizePref(s)} · ${dep}\n\n` +
     `${preview.text}\n\n` +
     `${shownAdvice.line}\n\n` +
+    (lvrLine ? `${lvrLine}\n\n` : '') +
     `⏱ Live @ ${now} UTC — tap Refresh if price moved`;
   return {
     text,
@@ -2345,6 +2354,47 @@ export function createBot(): Bot {
         `Cari pool ${ca.slice(0, 10)}… (top TVL)`,
     );
     const prefs = getUserPrefs(userId);
+    // FIX 30/12: 40-hex bisa berupa address POOL (mis. dari alert anti-LVR), bukan token CA.
+    // Coba resolve targeted-pool dulu; berhasil → langsung kartu konfirmasi (bukan
+    // "tidak ada pool" palsu dari listPoolsForToken yg menganggap ini token).
+    if (!/^[0-9a-fA-F]{64}$/.test(ca)) {
+      try {
+        const resolved = await resolveListedPoolFromPaste(s.chainId, ca);
+        if (resolved) {
+          const { pool, memeToken } = resolved;
+          s.tokenCa = memeToken;
+          s.pools = [pool];
+          s.selectedPool = pool;
+          s.depositToken = undefined;
+          s.depositSymbol = undefined;
+          s.depositUserPicked = false;
+          s.createV4Meme = undefined;
+          s.step = 'confirm_mint';
+          const built = await buildMintConfirmMessage(s);
+          let body = built.text;
+          if (built.dumpExtreme) {
+            s.step = 'confirm_mint';
+          }
+          await ctx.reply(
+            `🎯 Targeted pool · ${pool.label}\n` +
+              `meme ${memeToken}\n\n` +
+              body,
+            {
+              reply_markup: built.dumpExtreme
+                ? mintMismatchKeyboard()
+                : mintConfirmKeyboard({
+                  priceMismatch: built.priceMismatch,
+                  suggestWidth: built.rangeSuggestedWidth,
+                  followAdvice: built.followAdvice,
+                }),
+            },
+          );
+          return;
+        }
+      } catch {
+        /* bukan pool → lanjut jalur token CA seperti biasa */
+      }
+    }
     const pools = await listPoolsForToken(s.chainId, ca, prefs.minTvlUsd);
     if (!pools.length) {
       s.tokenCa = ca;
