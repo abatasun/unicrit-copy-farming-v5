@@ -6,7 +6,19 @@
 C="${NORDVPN_COUNTRY:-Singapore}"
 
 egress() {
-  timeout 25 node -e "fetch('https://robinhood-rpc.publicnode.com',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'eth_blockNumber',params:[]})}).then(r=>r.text()).then(t=>{console.log('EGRESS_OK '+t);process.exit(0)}).catch(e=>{console.log('EGRESS_ERR '+e.message);process.exit(9)})" 2>&1
+  # 2 endpoint (publicnode + RPC resmi RH), 2 percobaan per endpoint.
+  # Satu blip jaringan tidak boleh langsung FAIL: probe single-shot pernah
+  # false-alert 2x dalam sehari (FAIL diapit tick OK, pulih sendiri <2 menit).
+  for ep in https://robinhood-rpc.publicnode.com https://rpc.mainnet.chain.robinhood.com; do
+    for coba in 1 2; do
+      r=$(timeout 25 node -e "fetch('$ep',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'eth_blockNumber',params:[]})}).then(r=>r.text()).then(t=>{console.log('EGRESS_OK '+t);process.exit(0)}).catch(e=>{console.log('EGRESS_ERR '+e.message);process.exit(9)})" 2>&1)
+      if echo "$r" | grep -q "EGRESS_OK"; then echo "$r"; return 0; fi
+      echo "$r" | sed "s/^/[$ep coba$coba] /" >&2
+      sleep 2
+    done
+  done
+  echo "$r"  # EGRESS_ERR terakhir
+  return 9
 }
 
 fix_resolv() {

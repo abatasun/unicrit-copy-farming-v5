@@ -63,17 +63,28 @@ $out  = (Get-Content -Raw -Path $RecoverSh | & docker exec -i -e "NORDVPN_COUNTR
 $rc   = $LASTEXITCODE
 $text = ($out | Out-String).Trim() -replace "\s+", " "
 
+# Anti false-alert: satu FAIL boleh jadi blip transient. Alert Telegram hanya
+# kalau 2 tick beruntun gagal (state file; tick berikut OK -> reset).
+$FAILSTATE = "D:/unicrit-copy-farming-v5/unicrit-copy-farming-v5/data/vpn-watchdog.failstate"
+
 if ($text -match "RESULT=OK") {
+  if (Test-Path $FAILSTATE) { Remove-Item $FAILSTATE -Force -ErrorAction SilentlyContinue }
   Log "[OK] $text"
   exit 0
 }
 
 if ($text -match "RESULT=RECOVERED") {
+  if (Test-Path $FAILSTATE) { Remove-Item $FAILSTATE -Force -ErrorAction SilentlyContinue }
   Log "[RECOVERED] $text"
   if ($AlertTelegram) { SendAlert "Unicrit: VPN drop terdeteksi & pulih otomatis. $text" }
   exit 0
 }
 
-Log "[FAIL] rc=$rc $text"
-if ($AlertTelegram) { SendAlert "Unicrit: VPN/egress RUSAK & gagal pulih otomatis. $text" }
+if (Test-Path $FAILSTATE) {
+  Log "[FAIL-2x] rc=$rc $text"
+  if ($AlertTelegram) { SendAlert "Unicrit: VPN/egress RUSAK & gagal pulih otomatis (2 tick beruntun). $text" }
+  exit 1
+}
+"FAIL $(Get-Date -Format o)" | Set-Content -Path $FAILSTATE -Encoding UTF8
+Log "[FAIL-1x] rc=$rc $text  (tahan alert; konfirmasi di tick berikutnya)"
 exit 1
